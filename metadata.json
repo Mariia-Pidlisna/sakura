@@ -1,0 +1,6 @@
+{
+  "name": "SakuraTalk",
+  "description": "Pink anime-style English learning app with bilingual Ukrainian/English UI, adaptive AI topic chat, daily quizzes, daily vocabulary and irregular verbs sentence builder, and gamified homework.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
