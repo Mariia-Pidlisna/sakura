@@ -31,7 +31,8 @@ private val SakuraLightColorScheme = lightColorScheme(
     outline = SakuraOutline,
     outlineVariant = SakuraOutlineVariant,
     error = SakuraError,
-    errorContainer = SakuraErrorContainer
+    errorContainer = SakuraErrorContainer,
+    onErrorContainer = SakuraOnErrorContainer
 )
 
 private val SakuraDarkColorScheme = darkColorScheme(
@@ -56,7 +57,8 @@ private val SakuraDarkColorScheme = darkColorScheme(
     outline = SakuraDarkOutline,
     outlineVariant = SakuraDarkOutlineVariant,
     error = SakuraError,
-    errorContainer = SakuraErrorContainer
+    errorContainer = SakuraDarkErrorContainer,
+    onErrorContainer = SakuraDarkOnErrorContainer
 )
 
 val SakuraShapes = Shapes(

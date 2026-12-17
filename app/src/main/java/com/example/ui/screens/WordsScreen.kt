@@ -5,12 +5,15 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,12 +25,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -47,22 +55,30 @@ import androidx.compose.ui.unit.dp
 import com.example.data.curriculum.CurriculumBank
 import com.example.data.local.DailyWordProgressEntity
 import com.example.model.AppLanguage
+import com.example.model.CefrLevel
 import com.example.ui.SakuraUiState
+import com.example.ui.SentenceCheckFeedback
+import com.example.ui.audio.SakuraTtsController
 import com.example.ui.components.DemoAiNoticeBanner
+import com.example.ui.components.SpeakIconButton
 import com.example.ui.strings.UiStrings
 import com.example.ui.theme.MatchaSuccess
 import com.example.ui.theme.MatchaSuccessContainer
+import com.example.ui.theme.OnMatchaSuccessContainer
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WordsScreen(
     state: SakuraUiState,
     strings: UiStrings,
+    tts: SakuraTtsController,
     onFocusWord: (Int?) -> Unit,
     onSentenceChange: (String) -> Unit,
     onSubmitSentence: () -> Unit,
     onRequestNewSet: () -> Unit,
     onToggleVerbTable: () -> Unit,
     onVerbSearchChange: (String) -> Unit,
+    onSwitchToLiveAi: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val language = state.language
@@ -70,7 +86,6 @@ fun WordsScreen(
     val irregularVerbs = state.dailyWords.filter { it.itemType == "VERB" }
     val verifiedCount = state.dailyWords.count { it.isUsedInSentence }
     val totalCount = state.dailyWords.size.coerceAtLeast(1)
-    val focusedItem = state.dailyWords.firstOrNull { it.id == state.focusedWordId }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -78,6 +93,7 @@ fun WordsScreen(
         modifier = modifier
             .fillMaxSize()
             .widthIn(max = 720.dp)
+            .imePadding()
     ) {
         // Daily 5+5 Summary Header
         item {
@@ -95,6 +111,7 @@ fun WordsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            val adaptive = state.adaptiveProfile
                             Text(
                                 text = strings.dailySetTitle,
                                 style = MaterialTheme.typography.titleLarge,
@@ -106,6 +123,43 @@ fun WordsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Spacer(Modifier.height(4.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (adaptive.isEscalatedToNextLevel) MatchaSuccessContainer else MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    val diffText = if (adaptive.isEscalatedToNextLevel) {
+                                        "${strings.taskDifficultyLabel}: ${adaptive.currentLevel.code} → ${adaptive.targetTaskLevel.code} ↑"
+                                    } else {
+                                        "${strings.taskDifficultyLabel}: ${adaptive.targetTaskLevel.code}"
+                                    }
+                                    Text(
+                                        text = diffText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (adaptive.isEscalatedToNextLevel) OnMatchaSuccessContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                                if (state.reviewQueueCount > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.tertiaryContainer
+                                    ) {
+                                        Text(
+                                            text = "↻ ${state.reviewQueueCount} ${strings.reviewQueueHint}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -114,7 +168,7 @@ fun WordsScreen(
                             Text(
                                 text = "$verifiedCount / $totalCount",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = if (verifiedCount == totalCount) MatchaSuccess else MaterialTheme.colorScheme.primary,
+                                color = if (verifiedCount == totalCount) OnMatchaSuccessContainer else MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
@@ -158,21 +212,39 @@ fun WordsScreen(
                         }
                         OutlinedButton(
                             onClick = onRequestNewSet,
+                            enabled = !state.isGeneratingWordSet,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("new_word_set_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = strings.nextWordSetBtn,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            if (state.isGeneratingWordSet) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = strings.nextWordSetBtn,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                             Spacer(Modifier.width(4.dp))
                             Text(strings.nextWordSetBtn, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
+            }
+        }
+
+        if (state.isDemoAiMode || state.isOfflinePracticeMode) {
+            item {
+                DemoAiNoticeBanner(
+                    text = if (state.isOfflinePracticeMode) strings.offlineActiveNotice else strings.demoAiNotice,
+                    actionLabel = if (state.isOfflinePracticeMode) strings.returnToLiveAiBtn else null,
+                    onAction = if (state.isOfflinePracticeMode) onSwitchToLiveAi else null
+                )
             }
         }
 
@@ -189,112 +261,9 @@ fun WordsScreen(
                         text = "🌸 ${strings.allTenCompleteBanner}",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = OnMatchaSuccessContainer,
                         modifier = Modifier.padding(14.dp)
                     )
-                }
-            }
-        }
-
-        // Sentence Builder Studio (Mandatory Sentence Practice)
-        item {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = strings.sentenceBuilderTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    if (focusedItem != null) {
-                        val wordLabel = if (focusedItem.itemType == "VERB") {
-                            "${focusedItem.wordOrV1} / ${focusedItem.v2} / ${focusedItem.v3}"
-                        } else {
-                            focusedItem.wordOrV1
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surface
-                        ) {
-                            Text(
-                                text = "${strings.selectedTargetWord} $wordLabel (${focusedItem.translationUk})",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = strings.tapWordToPractice,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = state.sentenceInput,
-                        onValueChange = onSentenceChange,
-                        placeholder = { Text(strings.sentenceBuilderHint, style = MaterialTheme.typography.bodyMedium) },
-                        minLines = 2,
-                        maxLines = 4,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("sentence_builder_input")
-                    )
-
-                    Spacer(Modifier.height(10.dp))
-                    Button(
-                        onClick = onSubmitSentence,
-                        enabled = state.sentenceInput.isNotBlank() && !state.isCheckingSentence,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("check_sentence_button")
-                    ) {
-                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(strings.checkSentenceBtn, style = MaterialTheme.typography.labelLarge)
-                    }
-
-                    if (state.sentenceFeedback != null) {
-                        val fb = state.sentenceFeedback
-                        Spacer(Modifier.height(10.dp))
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (fb.isValid) MatchaSuccessContainer else MaterialTheme.colorScheme.errorContainer,
-                            border = BorderStroke(
-                                1.dp,
-                                if (fb.isValid) MatchaSuccess else MaterialTheme.colorScheme.error
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = if (language == AppLanguage.UK) fb.messageUk else fb.messageEn,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    }
-
-                    if (state.isDemoAiMode) {
-                        Spacer(Modifier.height(8.dp))
-                        DemoAiNoticeBanner(text = strings.demoAiNotice)
-                    }
                 }
             }
         }
@@ -350,7 +319,11 @@ fun WordsScreen(
                                     modifier = Modifier.weight(1.2f)
                                 )
                                 Text(
-                                    text = verb.translationUk,
+                                    text = if (language == AppLanguage.UK) {
+                                        verb.translationUk
+                                    } else {
+                                        "${verb.categoryEn} · ${verb.translationUk}"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(0.8f)
@@ -373,11 +346,20 @@ fun WordsScreen(
         }
 
         items(regularWords, key = { it.id }) { word ->
+            val isFocused = word.id == state.focusedWordId
             DailyWordCard(
                 item = word,
-                isFocused = word.id == state.focusedWordId,
+                language = language,
+                currentLevel = state.currentLevel,
+                isFocused = isFocused,
+                sentenceInput = if (isFocused) state.sentenceInput else "",
+                isCheckingSentence = isFocused && state.isCheckingSentence,
+                sentenceFeedback = if (isFocused) state.sentenceFeedback else null,
                 strings = strings,
-                onClick = { onFocusWord(word.id) }
+                tts = tts,
+                onToggleFocus = { onFocusWord(word.id) },
+                onSentenceChange = onSentenceChange,
+                onSubmitSentence = onSubmitSentence
             )
         }
 
@@ -392,29 +374,73 @@ fun WordsScreen(
         }
 
         items(irregularVerbs, key = { it.id }) { verb ->
+            val isFocused = verb.id == state.focusedWordId
             DailyWordCard(
                 item = verb,
-                isFocused = verb.id == state.focusedWordId,
+                language = language,
+                currentLevel = state.currentLevel,
+                isFocused = isFocused,
+                sentenceInput = if (isFocused) state.sentenceInput else "",
+                isCheckingSentence = isFocused && state.isCheckingSentence,
+                sentenceFeedback = if (isFocused) state.sentenceFeedback else null,
                 strings = strings,
-                onClick = { onFocusWord(verb.id) }
+                tts = tts,
+                onToggleFocus = { onFocusWord(verb.id) },
+                onSentenceChange = onSentenceChange,
+                onSubmitSentence = onSubmitSentence
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DailyWordCard(
     item: DailyWordProgressEntity,
+    language: AppLanguage,
+    currentLevel: CefrLevel,
     isFocused: Boolean,
+    sentenceInput: String,
+    isCheckingSentence: Boolean,
+    sentenceFeedback: SentenceCheckFeedback?,
     strings: UiStrings,
-    onClick: () -> Unit
+    tts: SakuraTtsController,
+    onToggleFocus: () -> Unit,
+    onSentenceChange: (String) -> Unit,
+    onSubmitSentence: () -> Unit
 ) {
     val isVerb = item.itemType == "VERB"
+    val wordLevel = if (!isVerb) {
+        val fromCode = item.cefrCode.takeIf { it.isNotBlank() }?.let { code ->
+            CefrLevel.entries.firstOrNull { it.code == code }
+        }
+        fromCode ?: CurriculumBank.vocabularyBank.firstOrNull { it.id == item.itemId }?.level
+    } else {
+        null
+    }
+    val isStretchWord = wordLevel != null && wordLevel.ordinal > currentLevel.ordinal
+    val ttsKey = "word_${item.itemId}"
+    val isSpeaking = tts.speakingKey == ttsKey
+    val speechText = if (isVerb) {
+        "${item.wordOrV1}, ${item.v2}, ${item.v3}. ${item.exampleEn}"
+    } else {
+        "${item.wordOrV1}. ${item.exampleEn}"
+    }
+
+    val cardModifier = Modifier
+        .fillMaxWidth()
+        .minimumInteractiveComponentSize()
+        .clip(RoundedCornerShape(18.dp))
+        .let { base ->
+            if (!isFocused) base.clickable(onClick = onToggleFocus) else base
+        }
+        .testTag("daily_word_card_${item.itemId}")
+
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = when {
-            isFocused -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-            item.isUsedInSentence -> MatchaSuccessContainer.copy(alpha = 0.45f)
+            isFocused -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f)
+            item.isUsedInSentence -> MatchaSuccessContainer.copy(alpha = 0.28f)
             else -> MaterialTheme.colorScheme.surface
         },
         border = BorderStroke(
@@ -425,74 +451,138 @@ private fun DailyWordCard(
                 else -> MaterialTheme.colorScheme.outlineVariant
             }
         ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .testTag("daily_word_card_${item.itemId}")
+        modifier = cardModifier
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
+            // Top bar: status / CEFR / review chips wrapping cleanly + pronunciation button
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    if (isVerb) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            VerbPill("V1: ${item.wordOrV1}")
-                            Spacer(Modifier.width(5.dp))
-                            VerbPill("V2: ${item.v2}")
-                            Spacer(Modifier.width(5.dp))
-                            VerbPill("V3: ${item.v3}")
-                        }
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = item.wordOrV1,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (item.isUsedInSentence) MatchaSuccessContainer else MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (item.isUsedInSentence) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                contentDescription = null,
+                                tint = if (item.isUsedInSentence) OnMatchaSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(4.dp))
                             Text(
-                                text = item.transcription,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = if (item.isUsedInSentence) strings.usedBadge else strings.pendingBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (item.isUsedInSentence) OnMatchaSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = item.translationUk,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
+
+                    if (wordLevel != null) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isStretchWord) MatchaSuccessContainer else MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = if (isStretchWord) "↑ ${wordLevel.code}" else wordLevel.code,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isStretchWord) OnMatchaSuccessContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = if (isStretchWord) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    if (item.isReviewItem) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer
+                        ) {
+                            Text(
+                                text = "↻ ${strings.reviewBadge}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (item.isUsedInSentence) MatchaSuccessContainer else MaterialTheme.colorScheme.surfaceVariant
+                SpeakIconButton(
+                    isSpeaking = isSpeaking,
+                    contentDescription = if (isSpeaking) strings.stopAudio else strings.listenPronunciation,
+                    onClick = { tts.speak(ttsKey, speechText) },
+                    testTag = "speak_word_${item.itemId}"
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // Word / Irregular Verb forms with wrap support (flex-wrap: wrap equivalent)
+            if (isVerb) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (item.isUsedInSentence) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                            contentDescription = null,
-                            tint = if (item.isUsedInSentence) MatchaSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
+                    VerbPill("V1: ${item.wordOrV1}")
+                    VerbPill("V2: ${item.v2}")
+                    VerbPill("V3: ${item.v3}")
+                }
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = item.wordOrV1,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
+                    if (item.transcription.isNotBlank()) {
                         Text(
-                            text = if (item.isUsedInSentence) strings.usedBadge else strings.pendingBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (item.isUsedInSentence) MatchaSuccess else MaterialTheme.colorScheme.onSurfaceVariant
+                            text = item.transcription,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.CenterVertically)
                         )
                     }
                 }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            if (language == AppLanguage.EN && item.definitionEn.isNotBlank()) {
+                Text(
+                    text = item.definitionEn,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = item.translationUk,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    text = item.translationUk,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
 
             Spacer(Modifier.height(6.dp))
@@ -501,8 +591,9 @@ private fun DailyWordCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
             if (item.isUsedInSentence && item.userSentence.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
@@ -513,6 +604,195 @@ private fun DailyWordCard(
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
+                }
+            }
+
+            // Call-to-action right under the example sentence when collapsed
+            AnimatedVisibility(visible = !isFocused) {
+                Column {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (item.isUsedInSentence) {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (item.isUsedInSentence) {
+                                MaterialTheme.colorScheme.outlineVariant
+                            } else {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = null,
+                                tint = if (item.isUsedInSentence) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (item.isUsedInSentence) {
+                                    strings.writeAnotherSentenceCta
+                                } else {
+                                    strings.writeSentenceCta
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (item.isUsedInSentence) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Inline Sentence Composer right below the example sentence when expanded
+            AnimatedVisibility(visible = isFocused) {
+                Column(modifier = Modifier.padding(top = 10.dp)) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                    )
+                    Spacer(Modifier.height(8.dp))
+
+                    val wordTargetLabel = if (isVerb) {
+                        "${item.wordOrV1} / ${item.v2} / ${item.v3}"
+                    } else {
+                        item.wordOrV1
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "✍️ ${strings.selectedTargetWord} $wordTargetLabel",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = onToggleFocus,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("collapse_word_composer_${item.itemId}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowUp,
+                                contentDescription = strings.hideComposerBtn,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = strings.hideComposerBtn,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedTextField(
+                        value = sentenceInput,
+                        onValueChange = onSentenceChange,
+                        placeholder = {
+                            Text(
+                                text = strings.sentenceBuilderHint,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        },
+                        minLines = 2,
+                        maxLines = 4,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sentence_builder_input")
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = onSubmitSentence,
+                        enabled = sentenceInput.isNotBlank() && !isCheckingSentence,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("check_sentence_button")
+                    ) {
+                        if (isCheckingSentence) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoFixHigh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(strings.checkSentenceBtn, style = MaterialTheme.typography.labelLarge)
+                    }
+
+                    if (sentenceFeedback != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (sentenceFeedback.isValid) {
+                                MatchaSuccessContainer
+                            } else {
+                                MaterialTheme.colorScheme.errorContainer
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (sentenceFeedback.isValid) {
+                                    MatchaSuccess
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (language == AppLanguage.UK) {
+                                    sentenceFeedback.messageUk
+                                } else {
+                                    sentenceFeedback.messageEn
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (sentenceFeedback.isValid) {
+                                    OnMatchaSuccessContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                },
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

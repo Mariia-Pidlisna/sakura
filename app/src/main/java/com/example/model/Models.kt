@@ -18,10 +18,84 @@ enum class CefrLevel(
     B2("B2", "Вище середнього", "Upper-Int", 650, 849),
     C1("C1", "Просунутий", "Advanced", 850, 1000);
 
+    fun next(): CefrLevel = when (this) {
+        A1 -> A2
+        A2 -> B1
+        B1 -> B2
+        B2 -> C1
+        C1 -> C1
+    }
+
+    fun previous(): CefrLevel = when (this) {
+        A1 -> A1
+        A2 -> A1
+        B1 -> A2
+        B2 -> B1
+        C1 -> B2
+    }
+
+    fun progressFraction(score: Int): Float {
+        val clamped = score.coerceIn(minScore, maxScore)
+        val span = (maxScore - minScore).coerceAtLeast(1)
+        return ((clamped - minScore).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+    }
+
     companion object {
         fun fromScore(score: Int): CefrLevel {
             val clamped = score.coerceIn(0, 1000)
             return entries.firstOrNull { clamped in it.minScore..it.maxScore } ?: A1
+        }
+    }
+}
+
+enum class ChallengeStage {
+    FOUNDATION,
+    STEADY,
+    STRETCH_BRIDGE
+}
+
+data class AdaptiveDifficultyProfile(
+    val currentLevel: CefrLevel,
+    val targetTaskLevel: CefrLevel,
+    val stage: ChallengeStage,
+    val skillScore: Int,
+    val masteryMomentum: Int,
+    val levelProgress: Float,
+    val pointsToNextLevel: Int
+) {
+    val isStretchActive: Boolean
+        get() = stage == ChallengeStage.STRETCH_BRIDGE
+
+    val isEscalatedToNextLevel: Boolean
+        get() = isStretchActive && targetTaskLevel != currentLevel
+
+    companion object {
+        fun from(skillScore: Int, masteryMomentum: Int): AdaptiveDifficultyProfile {
+            val clampedScore = skillScore.coerceIn(0, 1000)
+            val current = CefrLevel.fromScore(clampedScore)
+            val progress = current.progressFraction(clampedScore)
+            val next = current.next()
+            val pointsLeft = if (current == CefrLevel.C1) 0 else (next.minScore - clampedScore).coerceAtLeast(1)
+
+            val stage = when {
+                masteryMomentum <= -2 && progress < 0.35f -> ChallengeStage.FOUNDATION
+                masteryMomentum >= 2 || progress >= 0.60f -> ChallengeStage.STRETCH_BRIDGE
+                else -> ChallengeStage.STEADY
+            }
+            val targetTaskLevel = when (stage) {
+                ChallengeStage.STRETCH_BRIDGE -> next
+                ChallengeStage.FOUNDATION, ChallengeStage.STEADY -> current
+            }
+
+            return AdaptiveDifficultyProfile(
+                currentLevel = current,
+                targetTaskLevel = targetTaskLevel,
+                stage = stage,
+                skillScore = clampedScore,
+                masteryMomentum = masteryMomentum,
+                levelProgress = progress,
+                pointsToNextLevel = pointsLeft
+            )
         }
     }
 }
@@ -56,7 +130,8 @@ data class VocabWord(
     val translationUk: String,
     val level: CefrLevel,
     val exampleEn: String,
-    val exampleUk: String
+    val exampleUk: String,
+    val definitionEn: String = ""
 )
 
 data class IrregularVerb(
@@ -80,7 +155,8 @@ data class QuizQuestion(
     val options: List<String>,
     val correctIndex: Int,
     val explanationUk: String,
-    val explanationEn: String
+    val explanationEn: String,
+    val targetItemId: String = ""
 )
 
 enum class HomeworkRoundType {
@@ -104,5 +180,8 @@ data class HomeworkChallenge(
     val correctAnswer: String = "",
     val scrambledTiles: List<String> = emptyList(),
     val expectedSentence: String = "",
-    val rewardXp: Int = 25
+    val minWordCount: Int = 3,
+    val requiredConnectors: List<String> = emptyList(),
+    val rewardXp: Int = 25,
+    val targetItemId: String = ""
 )

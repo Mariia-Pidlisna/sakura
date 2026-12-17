@@ -59,7 +59,27 @@ data class UiStrings(
     val questDefeatTitle: String,
     val bossHpLabel: String,
     val levelUpBanner: String,
-    val noMessagesYet: String
+    val levelDownBanner: String,
+    val noMessagesYet: String,
+    val challengeStretchBadge: String,
+    val challengeSteadyBadge: String,
+    val challengeFoundationBadge: String,
+    val stretchExplainer: String,
+    val foundationExplainer: String,
+    val taskDifficultyLabel: String,
+    val listenPronunciation: String,
+    val stopAudio: String,
+    val voiceInputBtn: String,
+    val listeningNow: String,
+    val reviewBadge: String,
+    val reviewQueueHint: String,
+    val switchToOfflineBtn: String,
+    val returnToLiveAiBtn: String,
+    val offlineActiveNotice: String,
+    val streakResetBanner: String,
+    val writeSentenceCta: String,
+    val writeAnotherSentenceCta: String,
+    val hideComposerBtn: String
 )
 
 object BilingualStrings {
@@ -119,8 +139,28 @@ object BilingualStrings {
         questVictoryTitle = "Перемога! Домашку виконано!",
         questDefeatTitle = "Сердечка закінчились — спробуй ще!",
         bossHpLabel = "HP Боса",
-        levelUpBanner = "Авто-складність оновлено!",
-        noMessagesYet = "Обери тему та напиши перше речення англійською!"
+        levelUpBanner = "Новий рівень відкрито!",
+        levelDownBanner = "Складність адаптовано для закріплення",
+        noMessagesYet = "Обери тему та напиши перше речення англійською!",
+        challengeStretchBadge = "Виклик ↑",
+        challengeSteadyBadge = "Упевнено",
+        challengeFoundationBadge = "База",
+        stretchExplainer = "Ти чудово справляєшся! Завдання ускладнено до наступного рівня, щоб допомогти тобі піднятися вище.",
+        foundationExplainer = "Закріплюємо основи твого рівня перед новим ривком угору.",
+        taskDifficultyLabel = "Складність завдань",
+        listenPronunciation = "Озвучити вимову",
+        stopAudio = "Зупинити озвучення",
+        voiceInputBtn = "Надиктувати англійською",
+        listeningNow = "Слухаю англійську...",
+        reviewBadge = "Повторення",
+        reviewQueueHint = "У черзі повторення",
+        switchToOfflineBtn = "Офлайн-тренажер",
+        returnToLiveAiBtn = "Повернути Gemini AI",
+        offlineActiveNotice = "Увімкнено офлайн-тренажер (без інтернету). Живий Gemini можна повернути в один дотик.",
+        streakResetBanner = "Перерва позаду — стартуємо нову серію днів! Попередній рекорд:",
+        writeSentenceCta = "Написати речення з цим словом",
+        writeAnotherSentenceCta = "Написати інше речення",
+        hideComposerBtn = "Згорнути"
     )
 
     val en = UiStrings(
@@ -179,8 +219,28 @@ object BilingualStrings {
         questVictoryTitle = "Victory! Homework Cleared!",
         questDefeatTitle = "Out of hearts — try again!",
         bossHpLabel = "Boss HP",
-        levelUpBanner = "Auto difficulty updated!",
-        noMessagesYet = "Pick a topic and write your first sentence in English!"
+        levelUpBanner = "Level Up Unlocked!",
+        levelDownBanner = "Difficulty adjusted for steady practice",
+        noMessagesYet = "Pick a topic and write your first sentence in English!",
+        challengeStretchBadge = "Level-Up Stretch ↑",
+        challengeSteadyBadge = "Steady",
+        challengeFoundationBadge = "Foundation",
+        stretchExplainer = "Great mastery! Tasks have stepped up toward the next CEFR level to help you advance.",
+        foundationExplainer = "Reinforcing core patterns at your current level before stepping up.",
+        taskDifficultyLabel = "Task Difficulty",
+        listenPronunciation = "Listen to pronunciation",
+        stopAudio = "Stop audio",
+        voiceInputBtn = "Speak in English",
+        listeningNow = "Listening in English...",
+        reviewBadge = "Review",
+        reviewQueueHint = "In review queue",
+        switchToOfflineBtn = "Practice Offline",
+        returnToLiveAiBtn = "Return to Live AI",
+        offlineActiveNotice = "Offline simulator active (works without internet). Switch back to live Gemini AI anytime.",
+        streakResetBanner = "Welcome back! Starting a fresh daily streak (previous run:",
+        writeSentenceCta = "Write a sentence with this word",
+        writeAnotherSentenceCta = "Write another sentence",
+        hideComposerBtn = "Hide"
     )
 
     fun forLang(lang: AppLanguage): UiStrings = if (lang == AppLanguage.UK) uk else en

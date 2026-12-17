@@ -49,15 +49,19 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppLanguage
 import com.example.ui.SakuraUiState
+import com.example.ui.audio.SakuraTtsController
+import com.example.ui.components.SpeakIconButton
 import com.example.ui.strings.UiStrings
 import com.example.ui.theme.MatchaSuccess
 import com.example.ui.theme.MatchaSuccessContainer
+import com.example.ui.theme.OnMatchaSuccessContainer
 import com.example.ui.theme.SakuraGold
 
 @Composable
 fun QuizScreen(
     state: SakuraUiState,
     strings: UiStrings,
+    tts: SakuraTtsController,
     onStartQuiz: () -> Unit,
     onSelectOption: (Int) -> Unit,
     onAdvanceQuestion: () -> Unit,
@@ -120,6 +124,25 @@ fun QuizScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                Spacer(Modifier.height(8.dp))
+                                val adaptive = state.adaptiveProfile
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (adaptive.isEscalatedToNextLevel) MatchaSuccessContainer else MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    val label = if (adaptive.isEscalatedToNextLevel) {
+                                        "${strings.taskDifficultyLabel}: ${adaptive.currentLevel.code} → ${adaptive.targetTaskLevel.code} ↑"
+                                    } else {
+                                        "${strings.taskDifficultyLabel}: ${adaptive.targetTaskLevel.code}"
+                                    }
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (adaptive.isEscalatedToNextLevel) OnMatchaSuccessContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
                                 Spacer(Modifier.height(14.dp))
                                 Button(
                                     onClick = onStartQuiz,
@@ -325,12 +348,45 @@ fun QuizScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    text = question.highlightWord,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                val correctOpt = question.options.getOrNull(question.correctIndex)?.trim().orEmpty()
+                                val rawCue = question.highlightWord.trim()
+                                val displayedCue = when {
+                                    rawCue.isBlank() -> ""
+                                    question.options.any { it.trim().equals(rawCue, ignoreCase = true) } -> ""
+                                    correctOpt.isNotBlank() && Regex("\\b${Regex.escape(correctOpt)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(rawCue) -> {
+                                        if (rawCue.contains(' ')) {
+                                            Regex("\\b${Regex.escape(correctOpt)}\\b", RegexOption.IGNORE_CASE).replace(rawCue, "_____")
+                                        } else {
+                                            ""
+                                        }
+                                    }
+                                    else -> rawCue
+                                }
+                                if (displayedCue.isNotBlank()) {
+                                    Spacer(Modifier.height(10.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = displayedCue,
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (Regex("[a-zA-Z]{2,}").containsMatchIn(displayedCue) && !displayedCue.contains("_____")) {
+                                            val speakKey = "quiz_${question.id}"
+                                            val isSpeaking = tts.speakingKey == speakKey
+                                            SpeakIconButton(
+                                                isSpeaking = isSpeaking,
+                                                contentDescription = if (isSpeaking) strings.stopAudio else strings.listenPronunciation,
+                                                onClick = { tts.speak(speakKey, displayedCue) },
+                                                testTag = "speak_quiz_prompt"
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -353,6 +409,11 @@ fun QuizScreen(
                             isSelected && !isCorrectOption -> MaterialTheme.colorScheme.error
                             else -> MaterialTheme.colorScheme.outlineVariant
                         }
+                        val textColor = when {
+                            answered && isCorrectOption -> OnMatchaSuccessContainer
+                            answered && isSelected && !isCorrectOption -> MaterialTheme.colorScheme.onErrorContainer
+                            else -> MaterialTheme.colorScheme.onSurface
+                        }
 
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -374,13 +435,14 @@ fun QuizScreen(
                                     text = optionText,
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = textColor,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 if (answered && isCorrectOption) {
                                     Icon(
                                         imageVector = Icons.Rounded.CheckCircle,
                                         contentDescription = null,
-                                        tint = MatchaSuccess
+                                        tint = OnMatchaSuccessContainer
                                     )
                                 }
                             }

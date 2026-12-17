@@ -1,9 +1,11 @@
 package com.example.ui
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.AiRepository
+import com.example.data.ai.SampleAiTutorRepository
 import com.example.data.curriculum.CurriculumBank
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.DailyWordProgressEntity
@@ -11,6 +13,7 @@ import com.example.data.local.HomeworkAttemptEntity
 import com.example.data.local.LearningRepository
 import com.example.data.local.QuizAttemptEntity
 import com.example.data.local.UserProfileEntity
+import com.example.model.AdaptiveDifficultyProfile
 import com.example.model.AppLanguage
 import com.example.model.CefrLevel
 import com.example.model.ConversationTopic
@@ -19,10 +22,10 @@ import com.example.model.HomeworkRoundType
 import com.example.model.QuizQuestion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -45,6 +48,7 @@ data class QuizSessionState(
 data class HomeworkGameState(
     val isActive: Boolean = false,
     val isLoading: Boolean = false,
+    val isCheckingBoss: Boolean = false,
     val challenges: List<HomeworkChallenge> = emptyList(),
     val currentRound: Int = 0,
     val hearts: Int = 3,
@@ -75,16 +79,21 @@ data class SakuraUiState(
     val chatMessages: List<ChatMessageEntity> = emptyList(),
     val recentQuizzes: List<QuizAttemptEntity> = emptyList(),
     val recentHomework: List<HomeworkAttemptEntity> = emptyList(),
+    val reviewQueueCount: Int = 0,
     val activeTab: MainTab = MainTab.CHAT,
-    val isDemoAiMode: Boolean = true,
+    val isDemoAiMode: Boolean = false,
+    val isOfflinePracticeMode: Boolean = false,
     val isTutorTyping: Boolean = false,
     val isCheckingSentence: Boolean = false,
+    val isGeneratingWordSet: Boolean = false,
     val focusedWordId: Int? = null,
     val sentenceInput: String = "",
     val sentenceFeedback: SentenceCheckFeedback? = null,
     val levelChangeNotice: Pair<CefrLevel, CefrLevel>? = null,
+    val streakResetFrom: Int? = null,
     val showVerbTable: Boolean = false,
     val verbSearchQuery: String = "",
+    val aiErrorMessage: String? = null,
     val quizState: QuizSessionState = QuizSessionState(),
     val homeworkState: HomeworkGameState = HomeworkGameState()
 ) {
@@ -93,6 +102,9 @@ data class SakuraUiState(
 
     val currentLevel: CefrLevel
         get() = CefrLevel.fromScore(profile.skillScore)
+
+    val adaptiveProfile: AdaptiveDifficultyProfile
+        get() = AdaptiveDifficultyProfile.from(profile.skillScore, profile.masteryMomentum)
 
     val activeTopic: ConversationTopic
         get() = CurriculumBank.topics.firstOrNull { it.id == profile.activeTopicId }
@@ -105,15 +117,21 @@ class SakuraViewModel(
     private val aiRepository: AiRepository
 ) : ViewModel() {
 
+    private val offlineRepository: AiRepository = SampleAiTutorRepository()
+
     private val _activeTab = MutableStateFlow(MainTab.CHAT)
     private val _isTutorTyping = MutableStateFlow(false)
     private val _isCheckingSentence = MutableStateFlow(false)
+    private val _isGeneratingWordSet = MutableStateFlow(false)
+    private val _isOfflinePracticeMode = MutableStateFlow(false)
     private val _focusedWordId = MutableStateFlow<Int?>(null)
     private val _sentenceInput = MutableStateFlow("")
     private val _sentenceFeedback = MutableStateFlow<SentenceCheckFeedback?>(null)
     private val _levelChangeNotice = MutableStateFlow<Pair<CefrLevel, CefrLevel>?>(null)
+    private val _streakResetFrom = MutableStateFlow<Int?>(null)
     private val _showVerbTable = MutableStateFlow(false)
     private val _verbSearchQuery = MutableStateFlow("")
+    private val _aiErrorMessage = MutableStateFlow<String?>(null)
     private val _quizState = MutableStateFlow(QuizSessionState())
     private val _homeworkState = MutableStateFlow(HomeworkGameState())
 
@@ -139,6 +157,15 @@ class SakuraViewModel(
         CoreDataBundle(profile, dailyWords, chats, quizzes, homework)
     }
 
+    private val extraMetaFlow = combine(
+        repository.observeReviewQueueCount(),
+        _isGeneratingWordSet,
+        _isOfflinePracticeMode,
+        _streakResetFrom
+    ) { reviewCount, generatingWords, offlineMode, streakReset ->
+        Quad(reviewCount, generatingWords, offlineMode, streakReset)
+    }
+
     private val transientUiFlow = combine(
         _activeTab,
         _isTutorTyping,
@@ -159,53 +186,75 @@ class SakuraViewModel(
 
     private val transientUiFlow2b = combine(
         _verbSearchQuery,
+        _aiErrorMessage,
         _quizState,
         _homeworkState
-    ) { query, quiz, hw ->
-        Triple(query, quiz, hw)
+    ) { query, aiErr, quiz, hw ->
+        Quad(query, aiErr, quiz, hw)
     }
 
     private val transientUiFlow2 = combine(
         transientUiFlow2a,
         transientUiFlow2b
     ) { a, b ->
-        TransientBundle2(a.first, a.second, a.third, b.first, b.second, b.third)
+        TransientBundle2(a.first, a.second, a.third, b.first, b.second, b.third, b.fourth)
     }
 
     val uiState: StateFlow<SakuraUiState> = combine(
         coreDataFlow,
+        extraMetaFlow,
         transientUiFlow,
         transientUiFlow2
-    ) { core, ui1, ui2 ->
+    ) { core, extra, ui1, ui2 ->
+        val activeAi = if (extra.third) offlineRepository else aiRepository
         SakuraUiState(
             profile = core.profile,
             dailyWords = core.dailyWords,
             chatMessages = core.chats,
             recentQuizzes = core.quizzes,
             recentHomework = core.homework,
+            reviewQueueCount = extra.first,
             activeTab = ui1.tab,
-            isDemoAiMode = aiRepository.isDemoMode,
+            isDemoAiMode = activeAi.isDemoMode,
+            isOfflinePracticeMode = extra.third,
             isTutorTyping = ui1.typing,
             isCheckingSentence = ui1.checking,
+            isGeneratingWordSet = extra.second,
             focusedWordId = ui1.focusedId,
             sentenceInput = ui1.sentence,
             sentenceFeedback = ui2.feedback,
             levelChangeNotice = ui2.levelNotice,
+            streakResetFrom = extra.fourth,
             showVerbTable = ui2.showTable,
             verbSearchQuery = ui2.query,
+            aiErrorMessage = ui2.aiError,
             quizState = ui2.quiz,
             homeworkState = ui2.hw
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = SakuraUiState()
+        initialValue = SakuraUiState(isDemoAiMode = aiRepository.isDemoMode)
     )
 
     init {
         viewModelScope.launch {
-            repository.ensureInitialized()
+            val resetFrom = repository.ensureInitialized()
+            if (resetFrom != null) {
+                _streakResetFrom.value = resetFrom
+            }
         }
+    }
+
+    private fun currentAi(): AiRepository =
+        if (_isOfflinePracticeMode.value) offlineRepository else aiRepository
+
+    private fun formatAiError(e: Exception, fallback: String): String {
+        val parts = listOfNotNull(
+            e.localizedMessage?.takeIf { it.isNotBlank() },
+            e.cause?.localizedMessage?.takeIf { it.isNotBlank() }
+        ).distinct()
+        return if (parts.isEmpty()) fallback else parts.joinToString(" — ")
     }
 
     fun selectTab(tab: MainTab) {
@@ -220,6 +269,24 @@ class SakuraViewModel(
 
     fun dismissLevelChangeNotice() {
         _levelChangeNotice.value = null
+    }
+
+    fun dismissStreakResetNotice() {
+        _streakResetFrom.value = null
+    }
+
+    fun dismissAiError() {
+        _aiErrorMessage.value = null
+    }
+
+    fun enableOfflinePracticeMode() {
+        _isOfflinePracticeMode.value = true
+        _aiErrorMessage.value = null
+    }
+
+    fun returnToLiveGeminiMode() {
+        _isOfflinePracticeMode.value = false
+        _aiErrorMessage.value = null
     }
 
     fun selectTopic(topicId: String) {
@@ -239,14 +306,16 @@ class SakuraViewModel(
         val trimmed = text.trim()
         if (trimmed.isBlank() || _isTutorTyping.value) return
         val snapshot = uiState.value
+        _aiErrorMessage.value = null
         viewModelScope.launch {
             _isTutorTyping.value = true
             try {
-                val result = aiRepository.generateTutorReply(
+                val result = currentAi().generateTutorReply(
                     topic = snapshot.activeTopic,
                     currentLevel = snapshot.currentLevel,
                     history = snapshot.chatMessages,
-                    userMessage = trimmed
+                    userMessage = trimmed,
+                    adaptive = snapshot.adaptiveProfile
                 )
                 val (oldLevel, newLevel) = repository.recordChatTurn(
                     topicId = snapshot.activeTopic.id,
@@ -261,8 +330,14 @@ class SakuraViewModel(
                 if (oldLevel != newLevel) {
                     _levelChangeNotice.value = oldLevel to newLevel
                 }
+            } catch (e: TimeoutCancellationException) {
+                Log.e("SakuraViewModel", "Tutor reply timed out", e)
+                _aiErrorMessage.value = "Gemini request timed out. Please try again."
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: Exception) {
+                Log.e("SakuraViewModel", "Tutor reply failed", e)
+                _aiErrorMessage.value = formatAiError(e, "Failed to get Gemini tutor reply.")
             } finally {
                 _isTutorTyping.value = false
             }
@@ -270,7 +345,11 @@ class SakuraViewModel(
     }
 
     fun focusDailyWord(itemId: Int?) {
-        _focusedWordId.value = if (_focusedWordId.value == itemId) null else itemId
+        val nextFocusedId = if (_focusedWordId.value == itemId) null else itemId
+        if (nextFocusedId != null && nextFocusedId != _focusedWordId.value) {
+            _sentenceInput.value = ""
+        }
+        _focusedWordId.value = nextFocusedId
         _sentenceFeedback.value = null
     }
 
@@ -284,14 +363,16 @@ class SakuraViewModel(
         val snapshot = uiState.value
         val focused = snapshot.dailyWords.firstOrNull { it.id == _focusedWordId.value }
 
+        _aiErrorMessage.value = null
         viewModelScope.launch {
             _isCheckingSentence.value = true
             try {
-                val result = aiRepository.evaluateSentenceWithWords(
+                val result = currentAi().evaluateSentenceWithWords(
                     focusedItem = focused,
                     allDailyItems = snapshot.dailyWords,
                     sentence = sentence,
-                    currentLevel = snapshot.currentLevel
+                    currentLevel = snapshot.currentLevel,
+                    adaptive = snapshot.adaptiveProfile
                 )
                 _sentenceFeedback.value = SentenceCheckFeedback(
                     isValid = result.isValid,
@@ -299,22 +380,28 @@ class SakuraViewModel(
                     messageEn = result.feedbackEn
                 )
                 if (result.isValid && result.matchedItemIds.isNotEmpty()) {
-                    repository.markWordsVerifiedInSentence(
+                    val (oldLevel, newLevel) = repository.markWordsVerifiedInSentence(
                         matchedIds = result.matchedItemIds,
                         sentence = sentence,
                         feedbackUk = result.feedbackUk,
                         feedbackEn = result.feedbackEn,
-                        xpEarned = result.xpEarned
+                        xpEarned = result.xpEarned,
+                        scoreDelta = result.scoreDelta
                     )
-                    _sentenceInput.value = ""
-                    // Auto-advance focus to next remaining word
-                    val nextPending = snapshot.dailyWords.firstOrNull {
-                        !it.isUsedInSentence && it.id !in result.matchedItemIds
+                    if (oldLevel != newLevel) {
+                        _levelChangeNotice.value = oldLevel to newLevel
                     }
-                    _focusedWordId.value = nextPending?.id
+                    _sentenceInput.value = ""
+                    _focusedWordId.value = focused?.id ?: result.matchedItemIds.firstOrNull()
                 }
+            } catch (e: TimeoutCancellationException) {
+                Log.e("SakuraViewModel", "Sentence check timed out", e)
+                _aiErrorMessage.value = "Sentence check timed out. Please try again."
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: Exception) {
+                Log.e("SakuraViewModel", "Sentence check failed", e)
+                _aiErrorMessage.value = formatAiError(e, "Failed to check sentence with Gemini.")
             } finally {
                 _isCheckingSentence.value = false
             }
@@ -322,11 +409,33 @@ class SakuraViewModel(
     }
 
     fun requestNewWordSet() {
+        if (_isGeneratingWordSet.value) return
+        val snapshot = uiState.value
+        _aiErrorMessage.value = null
         viewModelScope.launch {
-            _focusedWordId.value = null
-            _sentenceFeedback.value = null
-            _sentenceInput.value = ""
-            repository.rotateDailyWordSet()
+            _isGeneratingWordSet.value = true
+            try {
+                _focusedWordId.value = null
+                _sentenceFeedback.value = null
+                _sentenceInput.value = ""
+                val seen = repository.getSeenWordsSet()
+                val (freshWords, freshVerbs) = currentAi().generateFreshDailySet(
+                    level = snapshot.currentLevel,
+                    adaptive = snapshot.adaptiveProfile,
+                    excludedWords = seen
+                )
+                repository.rotateToCustomWordSet(freshWords, freshVerbs)
+            } catch (e: TimeoutCancellationException) {
+                Log.e("SakuraViewModel", "Word set generation timed out", e)
+                _aiErrorMessage.value = "Word set generation timed out. Please try again."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("SakuraViewModel", "Word set generation failed", e)
+                _aiErrorMessage.value = formatAiError(e, "Failed to generate fresh 5+5 word set.")
+            } finally {
+                _isGeneratingWordSet.value = false
+            }
         }
     }
 
@@ -342,20 +451,30 @@ class SakuraViewModel(
     fun startDailyQuiz() {
         val snapshot = uiState.value
         if (snapshot.dailyWords.isEmpty()) return
+        _aiErrorMessage.value = null
         viewModelScope.launch {
             _quizState.value = QuizSessionState(isActive = true, isLoading = true)
             try {
-                val questions = aiRepository.generateDailyQuiz(
+                val questions = currentAi().generateDailyQuiz(
                     dailyItems = snapshot.dailyWords,
-                    level = snapshot.currentLevel
+                    level = snapshot.currentLevel,
+                    adaptive = snapshot.adaptiveProfile
                 )
                 _quizState.value = QuizSessionState(
                     isActive = true,
                     isLoading = false,
                     questions = questions
                 )
+            } catch (e: TimeoutCancellationException) {
+                Log.e("SakuraViewModel", "Daily quiz generation timed out", e)
+                _quizState.value = QuizSessionState()
+                _aiErrorMessage.value = "Quiz generation timed out. Please try again."
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: Exception) {
+                Log.e("SakuraViewModel", "Daily quiz generation failed", e)
+                _quizState.value = QuizSessionState()
+                _aiErrorMessage.value = formatAiError(e, "Failed to generate daily quiz.")
             }
         }
     }
@@ -369,6 +488,15 @@ class SakuraViewModel(
             selectedOptionIndex = optionIndex,
             correctCount = if (isCorrect) current.correctCount + 1 else current.correctCount
         )
+        if (q.targetItemId.isNotBlank()) {
+            viewModelScope.launch {
+                if (isCorrect) {
+                    repository.markReviewItemPracticed(q.targetItemId)
+                } else {
+                    repository.recordMissedItemForReview(q.targetItemId)
+                }
+            }
+        }
     }
 
     fun advanceQuizQuestion() {
@@ -378,11 +506,14 @@ class SakuraViewModel(
             val xp = current.correctCount * 15 + 10
             _quizState.value = current.copy(isFinished = true)
             viewModelScope.launch {
-                repository.recordQuizCompletion(
+                val (oldLevel, newLevel) = repository.recordQuizCompletion(
                     score = current.correctCount,
                     total = current.questions.size,
                     xpEarned = xp
                 )
+                if (oldLevel != newLevel) {
+                    _levelChangeNotice.value = oldLevel to newLevel
+                }
             }
         } else {
             _quizState.value = current.copy(
@@ -400,20 +531,30 @@ class SakuraViewModel(
     fun startHomeworkQuest() {
         val snapshot = uiState.value
         if (snapshot.dailyWords.isEmpty()) return
+        _aiErrorMessage.value = null
         viewModelScope.launch {
             _homeworkState.value = HomeworkGameState(isActive = true, isLoading = true)
             try {
-                val challenges = aiRepository.generateHomeworkQuest(
+                val challenges = currentAi().generateHomeworkQuest(
                     dailyItems = snapshot.dailyWords,
-                    level = snapshot.currentLevel
+                    level = snapshot.currentLevel,
+                    adaptive = snapshot.adaptiveProfile
                 )
                 _homeworkState.value = HomeworkGameState(
                     isActive = true,
                     isLoading = false,
                     challenges = challenges
                 )
+            } catch (e: TimeoutCancellationException) {
+                Log.e("SakuraViewModel", "Homework quest generation timed out", e)
+                _homeworkState.value = HomeworkGameState()
+                _aiErrorMessage.value = "Quest generation timed out. Please try again."
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: Exception) {
+                Log.e("SakuraViewModel", "Homework quest generation failed", e)
+                _homeworkState.value = HomeworkGameState()
+                _aiErrorMessage.value = formatAiError(e, "Failed to generate homework quest.")
             }
         }
     }
@@ -448,12 +589,13 @@ class SakuraViewModel(
     fun submitHomeworkRound() {
         val state = _homeworkState.value
         val challenge = state.challenges.getOrNull(state.currentRound) ?: return
-        if (state.lastHitSuccess != null) return
+        if (state.lastHitSuccess != null || state.isCheckingBoss) return
 
+        val snapshot = uiState.value
         viewModelScope.launch {
-            val isCorrect: Boolean
-            val fbUk: String
-            val fbEn: String
+            var isCorrect = false
+            var fbUk = ""
+            var fbEn = ""
 
             when (challenge.type) {
                 HomeworkRoundType.MATCH_PAIR, HomeworkRoundType.VERB_FORGE -> {
@@ -485,53 +627,131 @@ class SakuraViewModel(
 
                 HomeworkRoundType.BOSS_SENTENCE -> {
                     val input = state.bossSentenceInput.trim()
-                    if (input.split(Regex("\\s+")).size < 3) {
+                    val wordTokens = input.split(Regex("\\s+")).filter { it.isNotBlank() }
+                    val minWords = challenge.minWordCount.coerceAtLeast(3)
+                    if (wordTokens.size < minWords || !Regex("[a-zA-Z]{2,}").containsMatchIn(input)) {
                         _homeworkState.value = state.copy(
-                            roundFeedbackUk = "Напиши повне англійське речення (мінімум 3 слова)!",
-                            roundFeedbackEn = "Write a full English sentence (at least 3 words)!"
+                            roundFeedbackUk = "Напиши розгорнуте англійське речення (мінімум $minWords слів для цього рівня)!",
+                            roundFeedbackEn = "Write a fuller English sentence (at least $minWords words at this level)!"
                         )
                         return@launch
                     }
                     val hasWord = Regex("\\b${Regex.escape(challenge.targetWord)}\\w*\\b", RegexOption.IGNORE_CASE)
                         .containsMatchIn(input)
-                    val verbObj = CurriculumBank.irregularVerbs.firstOrNull { it.v1 == challenge.v1Hint }
+                    val verbObj = CurriculumBank.irregularVerbs.firstOrNull { it.v1.equals(challenge.v1Hint, ignoreCase = true) }
+                    val dailyVerb = snapshot.dailyWords.firstOrNull {
+                        it.itemType == "VERB" && it.wordOrV1.equals(challenge.v1Hint, ignoreCase = true)
+                    }
                     val verbForms = listOfNotNull(
                         challenge.v1Hint.takeIf { it.isNotBlank() },
-                        verbObj?.v2,
-                        verbObj?.v3,
+                        verbObj?.v2 ?: dailyVerb?.v2?.takeIf { it.isNotBlank() },
+                        verbObj?.v3 ?: dailyVerb?.v3?.takeIf { it.isNotBlank() },
                         "${challenge.v1Hint}ing",
                         "${challenge.v1Hint}s"
                     )
                     val hasVerb = verbForms.any { f ->
                         Regex("\\b${Regex.escape(f)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(input)
                     }
-                    isCorrect = hasWord && hasVerb
-                    if (isCorrect) {
-                        fbUk = "Фінальний удар! Боса переможено твоїм англійським реченням!"
-                        fbEn = "Final strike! Boss defeated with your English sentence!"
-                    } else {
+                    val hasConnector = challenge.requiredConnectors.isEmpty() ||
+                        challenge.requiredConnectors.any { conn ->
+                            Regex("\\b${Regex.escape(conn)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(input)
+                        }
+
+                    if (!hasWord || !hasVerb || !hasConnector) {
                         val missingParts = buildList {
                             if (!hasWord) add(challenge.targetWord)
                             if (!hasVerb) add(challenge.v1Hint)
+                            if (!hasConnector) add(challenge.requiredConnectors.take(3).joinToString("/"))
                         }.joinToString(" + ")
-                        fbUk = "Не вистачає обов'язкового слова: $missingParts."
-                        fbEn = "Missing required word(s): $missingParts."
+                        isCorrect = false
+                        fbUk = "Не вистачає обов'язкового елемента: $missingParts."
+                        fbEn = "Missing required element(s): $missingParts."
+                    } else {
+                        _homeworkState.value = state.copy(isCheckingBoss = true)
+                        _aiErrorMessage.value = null
+                        try {
+                            val bossSyntheticItems = listOf(
+                                DailyWordProgressEntity(
+                                    id = 1,
+                                    dayKey = todayKey,
+                                    rotationOffset = snapshot.profile.dailyRotationOffset,
+                                    itemId = challenge.targetItemId.ifBlank { "boss_word" },
+                                    itemType = "WORD",
+                                    wordOrV1 = challenge.targetWord,
+                                    transcription = "",
+                                    translationUk = challenge.targetWord,
+                                    exampleEn = "",
+                                    exampleUk = ""
+                                ),
+                                DailyWordProgressEntity(
+                                    id = 2,
+                                    dayKey = todayKey,
+                                    rotationOffset = snapshot.profile.dailyRotationOffset,
+                                    itemId = dailyVerb?.itemId ?: verbObj?.id ?: "boss_verb",
+                                    itemType = "VERB",
+                                    wordOrV1 = challenge.v1Hint,
+                                    v2 = verbObj?.v2 ?: dailyVerb?.v2.orEmpty(),
+                                    v3 = verbObj?.v3 ?: dailyVerb?.v3.orEmpty(),
+                                    transcription = "",
+                                    translationUk = challenge.v1Hint,
+                                    exampleEn = "",
+                                    exampleUk = ""
+                                )
+                            )
+                            val semanticCheck = currentAi().evaluateSentenceWithWords(
+                                focusedItem = null,
+                                allDailyItems = bossSyntheticItems,
+                                sentence = input,
+                                currentLevel = snapshot.currentLevel,
+                                adaptive = snapshot.adaptiveProfile
+                            )
+                            isCorrect = semanticCheck.isValid
+                            if (isCorrect) {
+                                fbUk = "Фінальний удар! ${semanticCheck.feedbackUk}"
+                                fbEn = "Final strike! ${semanticCheck.feedbackEn}"
+                            } else {
+                                fbUk = "Бос заблокував удар: ${semanticCheck.feedbackUk}"
+                                fbEn = "Boss blocked the strike: ${semanticCheck.feedbackEn}"
+                            }
+                        } catch (e: TimeoutCancellationException) {
+                            Log.e("SakuraViewModel", "Boss evaluation timed out", e)
+                            _homeworkState.value = _homeworkState.value.copy(isCheckingBoss = false)
+                            _aiErrorMessage.value = "Boss sentence check timed out. Please try again."
+                            return@launch
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.e("SakuraViewModel", "Boss evaluation failed", e)
+                            _homeworkState.value = _homeworkState.value.copy(isCheckingBoss = false)
+                            _aiErrorMessage.value = formatAiError(e, "Failed to verify Boss sentence with Gemini.")
+                            return@launch
+                        }
                     }
                 }
             }
 
-            val newCombo = if (isCorrect) state.combo + 1 else 0
-            val newMaxCombo = maxOf(state.maxCombo, newCombo)
-            val newBossHp = if (isCorrect) (state.bossHp - 25).coerceAtLeast(0) else state.bossHp
-            val newHearts = if (isCorrect) state.hearts else (state.hearts - 1).coerceAtLeast(0)
+            if (challenge.targetItemId.isNotBlank()) {
+                if (isCorrect) {
+                    repository.markReviewItemPracticed(challenge.targetItemId)
+                } else {
+                    repository.recordMissedItemForReview(challenge.targetItemId)
+                }
+            }
+
+            val latest = _homeworkState.value
+            val newCombo = if (isCorrect) latest.combo + 1 else 0
+            val newMaxCombo = maxOf(latest.maxCombo, newCombo)
+            val newBossHp = if (isCorrect) (latest.bossHp - 25).coerceAtLeast(0) else latest.bossHp
+            val newHearts = if (isCorrect) latest.hearts else (latest.hearts - 1).coerceAtLeast(0)
             val xpGain = if (isCorrect) challenge.rewardXp + (newCombo * 5) else 5
 
-            _homeworkState.value = state.copy(
+            _homeworkState.value = latest.copy(
+                isCheckingBoss = false,
                 bossHp = newBossHp,
                 hearts = newHearts,
                 combo = newCombo,
                 maxCombo = newMaxCombo,
-                earnedXp = state.earnedXp + xpGain,
+                earnedXp = latest.earnedXp + xpGain,
                 roundFeedbackUk = fbUk,
                 roundFeedbackEn = fbEn,
                 lastHitSuccess = isCorrect
@@ -572,12 +792,15 @@ class SakuraViewModel(
             earnedXp = totalXp
         )
         viewModelScope.launch {
-            repository.recordHomeworkCompletion(
+            val (oldLevel, newLevel) = repository.recordHomeworkCompletion(
                 starsEarned = stars,
                 xpEarned = totalXp,
                 maxCombo = state.maxCombo,
                 victory = victory
             )
+            if (oldLevel != newLevel) {
+                _levelChangeNotice.value = oldLevel to newLevel
+            }
         }
     }
 
@@ -601,11 +824,19 @@ class SakuraViewModel(
         val sentence: String
     )
 
+    private data class Quad<A, B, C, D>(
+        val first: A,
+        val second: B,
+        val third: C,
+        val fourth: D
+    )
+
     private data class TransientBundle2(
         val feedback: SentenceCheckFeedback?,
         val levelNotice: Pair<CefrLevel, CefrLevel>?,
         val showTable: Boolean,
         val query: String,
+        val aiError: String?,
         val quiz: QuizSessionState,
         val hw: HomeworkGameState
     )

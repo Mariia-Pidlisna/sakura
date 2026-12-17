@@ -61,6 +61,7 @@ import com.example.ui.SakuraUiState
 import com.example.ui.strings.UiStrings
 import com.example.ui.theme.MatchaSuccess
 import com.example.ui.theme.MatchaSuccessContainer
+import com.example.ui.theme.OnMatchaSuccessContainer
 import com.example.ui.theme.SakuraError
 import com.example.ui.theme.SakuraGold
 
@@ -139,7 +140,26 @@ fun HomeworkQuestScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(8.dp))
+                            val adaptive = state.adaptiveProfile
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (adaptive.isEscalatedToNextLevel) MatchaSuccessContainer else MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                val label = if (adaptive.isEscalatedToNextLevel) {
+                                    "${strings.taskDifficultyLabel}: ${adaptive.currentLevel.code} → ${adaptive.targetTaskLevel.code} ↑"
+                                } else {
+                                    "${strings.taskDifficultyLabel}: ${adaptive.targetTaskLevel.code}"
+                                }
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (adaptive.isEscalatedToNextLevel) OnMatchaSuccessContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
 
                             // Round preview pills
                             FlowRow(
@@ -451,6 +471,12 @@ fun HomeworkQuestScreen(
                                     selected -> MaterialTheme.colorScheme.primary
                                     else -> MaterialTheme.colorScheme.outlineVariant
                                 }
+                                val textColor = when {
+                                    answered && isRight -> OnMatchaSuccessContainer
+                                    answered && selected && !isRight -> MaterialTheme.colorScheme.onErrorContainer
+                                    selected -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
                                     color = bg,
@@ -465,7 +491,7 @@ fun HomeworkQuestScreen(
                                     Text(
                                         text = option,
                                         style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = textColor,
                                         modifier = Modifier.padding(16.dp)
                                     )
                                 }
@@ -552,7 +578,7 @@ fun HomeworkQuestScreen(
                                 OutlinedTextField(
                                     value = hw.bossSentenceInput,
                                     onValueChange = onBossSentenceChange,
-                                    enabled = hw.lastHitSuccess == null,
+                                    enabled = hw.lastHitSuccess == null && !hw.isCheckingBoss,
                                     placeholder = { Text(strings.sentenceBuilderHint) },
                                     minLines = 3,
                                     shape = RoundedCornerShape(16.dp),
@@ -572,6 +598,11 @@ fun HomeworkQuestScreen(
                     val fb = if (language == AppLanguage.UK) hw.roundFeedbackUk else hw.roundFeedbackEn
                     if (fb.isNotBlank()) {
                         item {
+                            val fbContentColor = if (hw.lastHitSuccess == true) {
+                                OnMatchaSuccessContainer
+                            } else {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            }
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (hw.lastHitSuccess == true) MatchaSuccessContainer else MaterialTheme.colorScheme.errorContainer,
@@ -581,9 +612,17 @@ fun HomeworkQuestScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.padding(12.dp)
                                 ) {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = fbContentColor
+                                    )
                                     Spacer(Modifier.width(8.dp))
-                                    Text(fb, style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = fb,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = fbContentColor
+                                    )
                                 }
                             }
                         }
@@ -598,14 +637,22 @@ fun HomeworkQuestScreen(
                             }
                             Button(
                                 onClick = onSubmitRound,
-                                enabled = canAttack,
+                                enabled = canAttack && !hw.isCheckingBoss,
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(50.dp)
                                     .testTag("submit_homework_round_button")
                             ) {
-                                Icon(Icons.Rounded.Bolt, contentDescription = null)
+                                if (hw.isCheckingBoss) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                } else {
+                                    Icon(Icons.Rounded.Bolt, contentDescription = null)
+                                }
                                 Spacer(Modifier.width(6.dp))
                                 Text(strings.submitAnswerBtn, style = MaterialTheme.typography.labelLarge)
                             }

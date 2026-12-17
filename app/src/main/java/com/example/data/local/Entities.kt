@@ -16,7 +16,8 @@ data class UserProfileEntity(
     val activeTopicId: String = "cafe",
     val dailyQuizCompletedDay: String = "",
     val homeworkCompletedDay: String = "",
-    val totalTurnsEvaluated: Int = 0
+    val totalTurnsEvaluated: Int = 0,
+    val masteryMomentum: Int = 0
 )
 
 @Entity(tableName = "daily_word_progress")
@@ -36,7 +37,28 @@ data class DailyWordProgressEntity(
     val isUsedInSentence: Boolean = false,
     val userSentence: String = "",
     val feedbackUk: String = "",
-    val feedbackEn: String = ""
+    val feedbackEn: String = "",
+    val definitionEn: String = "",
+    val cefrCode: String = "",
+    val isReviewItem: Boolean = false
+)
+
+@Entity(tableName = "word_review_queue")
+data class WordReviewQueueEntity(
+    @PrimaryKey val itemId: String,
+    val itemType: String, // "WORD" or "VERB"
+    val wordOrV1: String,
+    val v2: String = "",
+    val v3: String = "",
+    val transcription: String,
+    val translationUk: String,
+    val definitionEn: String = "",
+    val exampleEn: String,
+    val exampleUk: String,
+    val cefrCode: String = "",
+    val errorCount: Int = 1,
+    val nextReviewDayKey: String,
+    val lastMissedDayKey: String
 )
 
 @Entity(tableName = "chat_messages")

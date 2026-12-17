@@ -26,7 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -62,25 +64,35 @@ import com.example.R
 import com.example.data.curriculum.CurriculumBank
 import com.example.data.local.ChatMessageEntity
 import com.example.model.AppLanguage
+import com.example.model.ChallengeStage
 import com.example.model.ConversationTopic
 import com.example.ui.SakuraUiState
+import com.example.ui.audio.SakuraTtsController
+import com.example.ui.audio.rememberSakuraSpeechInput
 import com.example.ui.components.DemoAiNoticeBanner
+import com.example.ui.components.SpeakIconButton
 import com.example.ui.strings.UiStrings
 import com.example.ui.theme.MatchaSuccess
+import com.example.ui.theme.MatchaSuccessContainer
 
 @Composable
 fun ChatScreen(
     state: SakuraUiState,
     strings: UiStrings,
+    tts: SakuraTtsController,
     onSelectTopic: (String) -> Unit,
     onRestartChat: () -> Unit,
     onSendMessage: (String) -> Unit,
+    onSwitchToLiveAi: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val language = state.language
     var draft by remember { mutableStateOf("") }
     val translatedMap = remember { mutableStateMapOf<Int, Boolean>() }
     val listState = rememberLazyListState()
+    val (speechController, onMicClick) = rememberSakuraSpeechInput(language) { recognized ->
+        draft = recognized
+    }
 
     LaunchedEffect(state.chatMessages.size) {
         if (state.chatMessages.isNotEmpty()) {
@@ -163,6 +175,7 @@ fun ChatScreen(
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
+                    val adaptive = state.adaptiveProfile
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = strings.tutorName,
@@ -172,18 +185,44 @@ fun ChatScreen(
                         Spacer(Modifier.width(8.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer
+                            color = if (adaptive.isEscalatedToNextLevel) {
+                                MatchaSuccessContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            }
                         ) {
+                            val badgeLabel = when (adaptive.stage) {
+                                ChallengeStage.STRETCH_BRIDGE ->
+                                    if (adaptive.isEscalatedToNextLevel) {
+                                        "${strings.autoLevelLabel}: ${state.currentLevel.code} → ${adaptive.targetTaskLevel.code} ↑"
+                                    } else {
+                                        "${strings.autoLevelLabel}: ${state.currentLevel.code} (${strings.challengeStretchBadge})"
+                                    }
+                                ChallengeStage.FOUNDATION ->
+                                    "${strings.autoLevelLabel}: ${state.currentLevel.code} · ${strings.challengeFoundationBadge}"
+                                ChallengeStage.STEADY ->
+                                    "${strings.autoLevelLabel}: ${state.currentLevel.code} · ${strings.challengeSteadyBadge}"
+                            }
                             Text(
-                                text = "${strings.autoLevelLabel}: ${state.currentLevel.code}",
+                                text = badgeLabel,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = if (adaptive.isEscalatedToNextLevel) {
+                                    MatchaSuccess
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                fontWeight = if (adaptive.isEscalatedToNextLevel) FontWeight.Bold else FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
                     }
+                    val explainer = when (adaptive.stage) {
+                        ChallengeStage.STRETCH_BRIDGE -> strings.stretchExplainer
+                        ChallengeStage.FOUNDATION -> strings.foundationExplainer
+                        ChallengeStage.STEADY -> strings.autoLevelExplainer
+                    }
                     Text(
-                        text = strings.autoLevelExplainer,
+                        text = explainer,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -191,9 +230,11 @@ fun ChatScreen(
             }
         }
 
-        if (state.isDemoAiMode) {
+        if (state.isDemoAiMode || state.isOfflinePracticeMode) {
             DemoAiNoticeBanner(
-                text = strings.demoAiNotice,
+                text = if (state.isOfflinePracticeMode) strings.offlineActiveNotice else strings.demoAiNotice,
+                actionLabel = if (state.isOfflinePracticeMode) strings.returnToLiveAiBtn else null,
+                onAction = if (state.isOfflinePracticeMode) onSwitchToLiveAi else null,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
         }
@@ -221,6 +262,7 @@ fun ChatScreen(
                     message = msg,
                     language = language,
                     strings = strings,
+                    tts = tts,
                     showTranslation = showTranslation,
                     onToggleTranslation = {
                         translatedMap[msg.id] = !showTranslation
@@ -275,6 +317,51 @@ fun ChatScreen(
             }
         }
 
+        // Voice Input Status / Error Strip
+        if (speechController.isListening || !speechController.speechError.isNullOrBlank()) {
+            Surface(
+                color = if (speechController.isListening) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.errorContainer
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = if (speechController.isListening) {
+                            "🎙️ ${strings.listeningNow}"
+                        } else {
+                            speechController.speechError.orEmpty()
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (speechController.isListening) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!speechController.isListening) {
+                        TextButton(
+                            onClick = { speechController.clearError() },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text(
+                                text = "OK",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Input Composer
         Surface(
             color = MaterialTheme.colorScheme.surface,
@@ -306,10 +393,38 @@ fun ChatScreen(
                         .weight(1f)
                         .testTag("chat_input_field")
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
+                IconButton(
+                    onClick = onMicClick,
+                    enabled = !state.isTutorTyping,
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = if (speechController.isListening) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        contentColor = if (speechController.isListening) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        }
+                    ),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("voice_input_button")
+                ) {
+                    Icon(
+                        imageVector = if (speechController.isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                        contentDescription = if (speechController.isListening) strings.stopAudio else strings.voiceInputBtn
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
                 FilledIconButton(
                     onClick = {
                         if (draft.isNotBlank()) {
+                            if (speechController.isListening) {
+                                speechController.stopListening()
+                            }
                             onSendMessage(draft)
                             draft = ""
                         }
@@ -385,10 +500,13 @@ private fun ChatBubble(
     message: ChatMessageEntity,
     language: AppLanguage,
     strings: UiStrings,
+    tts: SakuraTtsController,
     showTranslation: Boolean,
     onToggleTranslation: () -> Unit
 ) {
     val isUser = message.isFromUser
+    val ttsKey = "msg_${message.id}"
+    val isSpeaking = tts.speakingKey == ttsKey
     Column(
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
         modifier = Modifier.fillMaxWidth()
@@ -431,11 +549,25 @@ private fun ChatBubble(
                     Spacer(Modifier.height(4.dp))
                 }
 
-                Text(
-                    text = message.textEn,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                )
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = message.textEn,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SpeakIconButton(
+                        isSpeaking = isSpeaking,
+                        contentDescription = if (isSpeaking) strings.stopAudio else strings.listenPronunciation,
+                        onClick = { tts.speak(ttsKey, message.textEn) },
+                        tint = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                        testTag = "speak_message_${message.id}"
+                    )
+                }
 
                 if (!isUser && message.textUk.isNotBlank()) {
                     if (showTranslation) {

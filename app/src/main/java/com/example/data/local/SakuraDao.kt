@@ -43,6 +43,24 @@ interface SakuraDao {
     @Query("DELETE FROM chat_messages WHERE topicId = :topicId")
     suspend fun clearChatForTopic(topicId: String)
 
+    @Query("SELECT DISTINCT wordOrV1 FROM daily_word_progress")
+    suspend fun getAllSeenWords(): List<String>
+
+    @Query("SELECT * FROM word_review_queue WHERE nextReviewDayKey <= :dayKey ORDER BY errorCount DESC, lastMissedDayKey ASC")
+    suspend fun getDueReviewItems(dayKey: String): List<WordReviewQueueEntity>
+
+    @Query("SELECT * FROM word_review_queue")
+    fun observeAllReviewItems(): Flow<List<WordReviewQueueEntity>>
+
+    @Query("SELECT * FROM word_review_queue WHERE itemId = :itemId")
+    suspend fun getReviewItemOnce(itemId: String): WordReviewQueueEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertReviewItem(item: WordReviewQueueEntity)
+
+    @Query("DELETE FROM word_review_queue WHERE itemId = :itemId")
+    suspend fun deleteReviewItem(itemId: String)
+
     @Query("SELECT * FROM quiz_attempts ORDER BY timestamp DESC LIMIT 10")
     fun observeRecentQuizzes(): Flow<List<QuizAttemptEntity>>
 

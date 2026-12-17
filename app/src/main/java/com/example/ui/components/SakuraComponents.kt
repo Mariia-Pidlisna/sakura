@@ -26,10 +26,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,6 +39,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,12 +48,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.model.AdaptiveDifficultyProfile
 import com.example.model.AppLanguage
 import com.example.model.CefrLevel
 import com.example.ui.strings.UiStrings
@@ -123,13 +128,14 @@ fun SakuraPetalBackdrop(
 fun SakuraTopBar(
     strings: UiStrings,
     language: AppLanguage,
-    level: CefrLevel,
-    skillScore: Int,
+    adaptive: AdaptiveDifficultyProfile,
     xp: Int,
     stars: Int,
     streakDays: Int,
     onToggleLanguage: () -> Unit
 ) {
+    val level = adaptive.currentLevel
+    val skillScore = adaptive.skillScore
     Surface(
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
         tonalElevation = 2.dp,
@@ -171,12 +177,26 @@ fun SakuraTopBar(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer
+                                color = if (adaptive.isEscalatedToNextLevel) {
+                                    MatchaSuccess.copy(alpha = 0.16f)
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                }
                             ) {
+                                val badgeText = if (adaptive.isEscalatedToNextLevel) {
+                                    "${level.code} → ${adaptive.targetTaskLevel.code} ↑"
+                                } else {
+                                    "${level.code} · ${if (language == AppLanguage.UK) level.titleUk else level.titleEn}"
+                                }
                                 Text(
-                                    text = "${level.code} · ${if (language == AppLanguage.UK) level.titleUk else level.titleEn}",
+                                    text = badgeText,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    color = if (adaptive.isEscalatedToNextLevel) {
+                                        MatchaSuccess
+                                    } else {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    },
+                                    fontWeight = if (adaptive.isEscalatedToNextLevel) FontWeight.Bold else FontWeight.Medium,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
                             }
@@ -237,8 +257,7 @@ fun SakuraTopBar(
             }
 
             Spacer(Modifier.height(6.dp))
-            val levelRange = (level.maxScore - level.minScore).coerceAtLeast(1)
-            val progressInLevel = ((skillScore - level.minScore).toFloat() / levelRange.toFloat()).coerceIn(0f, 1f)
+            val progressInLevel = adaptive.levelProgress
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
@@ -267,7 +286,7 @@ fun SakuraTopBar(
 @Composable
 private fun StatBadge(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    iconTint: androidx.compose.ui.graphics.Color,
+    iconTint: Color,
     value: String
 ) {
     Surface(
@@ -295,19 +314,45 @@ private fun StatBadge(
 }
 
 @Composable
+fun SpeakIconButton(
+    isSpeaking: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    testTag: String = "speak_button",
+    modifier: Modifier = Modifier
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = if (isSpeaking) Icons.Rounded.StopCircle else Icons.AutoMirrored.Rounded.VolumeUp,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
 fun DemoAiNoticeBanner(
     text: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f),
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.AutoAwesome,
@@ -319,8 +364,63 @@ fun DemoAiNoticeBanner(
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onTertiaryContainer
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.weight(1f)
             )
+            if (!actionLabel.isNullOrBlank() && onAction != null) {
+                TextButton(
+                    onClick = onAction,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("return_to_live_ai_button")
+                ) {
+                    Text(actionLabel, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StreakResetBanner(
+    previousStreak: Int?,
+    strings: UiStrings,
+    onDismiss: () -> Unit
+) {
+    AnimatedVisibility(visible = previousStreak != null) {
+        if (previousStreak != null) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text("🌸", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "${strings.streakResetBanner} $previousStreak)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Dismiss",
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -352,7 +452,7 @@ fun AutoLevelBanner(
                     Spacer(Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = strings.levelUpBanner,
+                            text = if (upgraded) strings.levelUpBanner else strings.levelDownBanner,
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -378,3 +478,63 @@ fun AutoLevelBanner(
         }
     }
 }
+
+@Composable
+fun AiErrorBanner(
+    message: String?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    AnimatedVisibility(visible = !message.isNullOrBlank()) {
+        if (!message.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.errorContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                modifier = modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!actionLabel.isNullOrBlank() && onAction != null) {
+                        TextButton(
+                            onClick = onAction,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("switch_to_offline_button")
+                        ) {
+                            Text(
+                                text = actionLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Dismiss error",
+                            tint = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
