@@ -71,6 +71,9 @@ jobs:
         id: build_debug
         if: ${{ steps.build_release.outcome == 'skipped' }}
         run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
           ./gradlew :app:assembleDebug --no-daemon
           APK_SRC=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           mkdir -p dist
