@@ -37,51 +37,48 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
       - name: Inject optional App Check reCAPTCHA site key
-        if: ${{ secrets.RECAPTCHA_SITE_KEY != '' }}
         env:
           RECAPTCHA_SITE_KEY: ${{ secrets.RECAPTCHA_SITE_KEY }}
         run: |
-          cat > app/src/main/res/values/secrets_appcheck.xml <<EOF
+          if [ -n "$RECAPTCHA_SITE_KEY" ]; then
+            cat > app/src/main/res/values/secrets_appcheck.xml <<EOF
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <string name="recaptcha_site_key" translatable="false">${RECAPTCHA_SITE_KEY}</string>
           </resources>
           EOF
+          fi
 
-      - name: Build signed Release APK (minified with R8)
-        id: build_release
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
+      - name: Build APK
+        id: build_apk
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/upload-keystore.jks"
-          export KEYSTORE_PATH="${{ runner.temp }}/upload-keystore.jks"
-          ./gradlew :app:assembleRelease --no-daemon
-          APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           mkdir -p dist
-          cp "$APK_SRC" dist/SakuraTalk-release.apk
-          SIZE_MB=$(du -m dist/SakuraTalk-release.apk | cut -f1)
-          echo "apk_path=dist/SakuraTalk-release.apk" >> "$GITHUB_OUTPUT"
-          echo "build_kind=release" >> "$GITHUB_OUTPUT"
-          echo "size_mb=$SIZE_MB" >> "$GITHUB_OUTPUT"
-
-      - name: Build fallback Debug APK (when release keystore secrets are not set yet)
-        id: build_debug
-        if: ${{ steps.build_release.outcome == 'skipped' }}
-        run: |
-          if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/upload-keystore.jks"
+            export KEYSTORE_PATH="${{ runner.temp }}/upload-keystore.jks"
+            ./gradlew :app:assembleRelease --no-daemon
+            APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+            cp "$APK_SRC" dist/SakuraTalk-release.apk
+            SIZE_MB=$(du -m dist/SakuraTalk-release.apk | cut -f1)
+            echo "apk_path=dist/SakuraTalk-release.apk" >> "$GITHUB_OUTPUT"
+            echo "build_kind=release" >> "$GITHUB_OUTPUT"
+            echo "size_mb=$SIZE_MB" >> "$GITHUB_OUTPUT"
+          else
+            if [ ! -f debug.keystore ]; then
+              keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            fi
+            ./gradlew :app:assembleDebug --no-daemon
+            APK_SRC=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+            cp "$APK_SRC" dist/SakuraTalk-debug.apk
+            SIZE_MB=$(du -m dist/SakuraTalk-debug.apk | cut -f1)
+            echo "apk_path=dist/SakuraTalk-debug.apk" >> "$GITHUB_OUTPUT"
+            echo "build_kind=debug" >> "$GITHUB_OUTPUT"
+            echo "size_mb=$SIZE_MB" >> "$GITHUB_OUTPUT"
           fi
-          ./gradlew :app:assembleDebug --no-daemon
-          APK_SRC=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          mkdir -p dist
-          cp "$APK_SRC" dist/SakuraTalk-debug.apk
-          SIZE_MB=$(du -m dist/SakuraTalk-debug.apk | cut -f1)
-          echo "apk_path=dist/SakuraTalk-debug.apk" >> "$GITHUB_OUTPUT"
-          echo "build_kind=debug" >> "$GITHUB_OUTPUT"
-          echo "size_mb=$SIZE_MB" >> "$GITHUB_OUTPUT"
 
       - name: Determine release tag & notes
         id: meta
@@ -95,13 +92,11 @@ jobs:
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
-          if [ "${{ steps.build_release.outputs.build_kind }}" = "release" ]; then
-            APK_PATH="${{ steps.build_release.outputs.apk_path }}"
-            SIZE_MB="${{ steps.build_release.outputs.size_mb }}"
+          APK_PATH="${{ steps.build_apk.outputs.apk_path }}"
+          SIZE_MB="${{ steps.build_apk.outputs.size_mb }}"
+          if [ "${{ steps.build_apk.outputs.build_kind }}" = "release" ]; then
             KIND="Зменшена Release-збірка (R8, ~${SIZE_MB} MB)"
           else
-            APK_PATH="${{ steps.build_debug.outputs.apk_path }}"
-            SIZE_MB="${{ steps.build_debug.outputs.size_mb }}"
             KIND="Тестова Debug-збірка (~${SIZE_MB} MB). Додайте секрети ANDROID_KEYSTORE_BASE64, STORE_PASSWORD та KEY_PASSWORD для зменшеного Release APK."
           fi
           echo "apk_path=$APK_PATH" >> "$GITHUB_OUTPUT"
