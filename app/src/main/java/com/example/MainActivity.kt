@@ -46,7 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.ai.GeminiAiTutorRepository
+import com.example.data.ai.SampleAiTutorRepository
 import com.example.data.ai.configureAppCheck
+import com.google.firebase.FirebaseApp
 import com.example.data.local.LearningRepository
 import com.example.data.local.SakuraDatabase
 import com.example.ui.MainTab
@@ -98,7 +100,12 @@ fun SakuraTalkApp() {
         val db = SakuraDatabase.getInstance(context.applicationContext)
         LearningRepository(db.sakuraDao())
     }
-    val aiRepository = remember { GeminiAiTutorRepository() }
+    val hasFirebase = remember(context) {
+        FirebaseApp.getApps(context.applicationContext).isNotEmpty()
+    }
+    val aiRepository = remember(hasFirebase) {
+        if (hasFirebase) GeminiAiTutorRepository() else SampleAiTutorRepository()
+    }
     val viewModel: SakuraViewModel = viewModel(
         factory = SakuraViewModel.factory(repository, aiRepository)
     )
