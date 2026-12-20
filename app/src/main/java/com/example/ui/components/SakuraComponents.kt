@@ -43,17 +43,21 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.model.AdaptiveDifficultyProfile
 import com.example.model.AppLanguage
@@ -535,6 +539,57 @@ fun AiErrorBanner(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun SakuraMoonLoader(
+    modifier: Modifier = Modifier,
+    size: Dp = 48.dp,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = color.copy(alpha = 0.16f)
+) {
+    val transition = rememberInfiniteTransition(label = "sakura_moon_loader")
+    val dxRatio by transition.animateFloat(
+        initialValue = -1.5f, // -72 / 48
+        targetValue = 1.0f,   // +48 / 48
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "moon_sweep_ratio"
+    )
+    val outerCircle = remember { Path() }
+    val cutoutCircle = remember { Path() }
+    val sweepPath = remember { Path() }
+
+    Canvas(
+        modifier = modifier
+            .size(size)
+            .testTag("sakura_moon_loader")
+    ) {
+        val d = this.size.minDimension
+        val r = d / 2f
+        val cx = this.size.width / 2f
+        val cy = this.size.height / 2f
+        val dx = dxRatio * d
+
+        drawCircle(
+            color = trackColor,
+            radius = r,
+            center = Offset(cx, cy)
+        )
+
+        outerCircle.reset()
+        outerCircle.addOval(Rect(cx - r, cy - r, cx + r, cy + r))
+
+        cutoutCircle.reset()
+        cutoutCircle.addOval(Rect(cx - r + dx, cy - r, cx + r + dx, cy + r))
+
+        sweepPath.reset()
+        sweepPath.op(outerCircle, cutoutCircle, PathOperation.Difference)
+
+        drawPath(path = sweepPath, color = color)
     }
 }
 

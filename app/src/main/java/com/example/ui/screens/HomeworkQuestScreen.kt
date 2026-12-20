@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,7 +34,6 @@ import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +58,7 @@ import com.example.R
 import com.example.model.AppLanguage
 import com.example.model.HomeworkRoundType
 import com.example.ui.SakuraUiState
+import com.example.ui.components.SakuraMoonLoader
 import com.example.ui.strings.UiStrings
 import com.example.ui.theme.MatchaSuccess
 import com.example.ui.theme.MatchaSuccessContainer
@@ -262,7 +263,7 @@ fun HomeworkQuestScreen(
             }
         } else if (hw.isLoading) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                SakuraMoonLoader(size = 48.dp, color = MaterialTheme.colorScheme.primary)
             }
         } else if (hw.isFinished) {
             Column(
@@ -352,6 +353,7 @@ fun HomeworkQuestScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .widthIn(max = 680.dp)
+                        .imePadding()
                 ) {
                     // Arena HUD: Hearts, Boss HP, Combo
                     item {
@@ -645,10 +647,9 @@ fun HomeworkQuestScreen(
                                     .testTag("submit_homework_round_button")
                             ) {
                                 if (hw.isCheckingBoss) {
-                                    CircularProgressIndicator(
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(18.dp)
+                                    SakuraMoonLoader(
+                                        size = 18.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
                                     )
                                 } else {
                                     Icon(Icons.Rounded.Bolt, contentDescription = null)

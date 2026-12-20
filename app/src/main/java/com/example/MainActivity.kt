@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -59,9 +60,13 @@ import com.example.ui.components.AutoLevelBanner
 import com.example.ui.components.SakuraPetalBackdrop
 import com.example.ui.components.SakuraTopBar
 import com.example.ui.components.StreakResetBanner
-import com.example.ui.screens.ChatScreen
+import androidx.compose.animation.Crossfade
+import com.example.ui.screens.ChatTopicsHubScreen
+import com.example.ui.screens.FullScreenTopicChatScreen
 import com.example.ui.screens.HomeworkQuestScreen
+import com.example.ui.screens.LiveConversationScreen
 import com.example.ui.screens.QuizScreen
+import com.example.ui.screens.WelcomeScreen
 import com.example.ui.screens.WordsScreen
 import com.example.ui.strings.BilingualStrings
 import com.example.ui.theme.SakuraTalkTheme
@@ -114,7 +119,23 @@ fun SakuraTalkApp() {
     val strings = BilingualStrings.forLang(state.language)
     val tts = rememberSakuraTtsController()
 
-    BackHandler(enabled = state.activeTab != MainTab.CHAT && !state.quizState.isActive && !state.homeworkState.isActive) {
+    val overlay = state.overlayState
+
+    // Layered BackHandler: Live -> Fullscreen Topic Chat -> Non-Chat Tab
+    BackHandler(enabled = !overlay.showWelcome && overlay.isLiveSessionOpen) {
+        viewModel.closeLiveSession()
+    }
+    BackHandler(enabled = !overlay.showWelcome && !overlay.isLiveSessionOpen && overlay.isTopicChatOpen) {
+        viewModel.closeTopicChat()
+    }
+    BackHandler(
+        enabled = !overlay.showWelcome &&
+            !overlay.isLiveSessionOpen &&
+            !overlay.isTopicChatOpen &&
+            state.activeTab != MainTab.CHAT &&
+            !state.quizState.isActive &&
+            !state.homeworkState.isActive
+    ) {
         viewModel.selectTab(MainTab.CHAT)
     }
 
@@ -125,162 +146,211 @@ fun SakuraTalkApp() {
         NavItem(MainTab.HOMEWORK, strings.tabHomework, Icons.Rounded.SportsEsports, Icons.Outlined.SportsEsports, "nav_tab_homework")
     )
 
+    val screenMode = when {
+        overlay.showWelcome -> "welcome"
+        overlay.isLiveSessionOpen -> "live"
+        overlay.isTopicChatOpen -> "fullscreen_chat"
+        else -> "main"
+    }
+
     SakuraPetalBackdrop {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useRail = maxWidth >= 700.dp
+        Crossfade(targetState = screenMode, label = "sakura_screen_transition") { mode ->
+            when (mode) {
+                "welcome" -> WelcomeScreen(
+                    state = state,
+                    strings = strings,
+                    onStart = viewModel::dismissWelcome,
+                    onToggleLanguage = viewModel::toggleLanguage
+                )
 
-            Scaffold(
-                containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets.navigationBars,
-                topBar = {
-                    SakuraTopBar(
-                        strings = strings,
-                        language = state.language,
-                        adaptive = state.adaptiveProfile,
-                        xp = state.profile.xp,
-                        stars = state.profile.sakuraStars,
-                        streakDays = state.profile.streakDays,
-                        onToggleLanguage = viewModel::toggleLanguage
-                    )
-                },
-                bottomBar = {
-                    if (!useRail) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                            windowInsets = WindowInsets.navigationBars
-                        ) {
-                            navItems.forEach { item ->
-                                val selected = state.activeTab == item.tab
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { viewModel.selectTab(item.tab) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                            contentDescription = item.label
+                "live" -> LiveConversationScreen(
+                    state = state,
+                    strings = strings,
+                    tts = tts,
+                    onSendSpokenMessage = viewModel::sendChatMessage,
+                    onSelectSpeed = viewModel::setLiveSpeechSpeed,
+                    onToggleAutoListen = viewModel::toggleLiveAutoListen,
+                    onToggleTranslation = viewModel::toggleLiveTranslation,
+                    onToggleTips = viewModel::toggleLiveTips,
+                    onSwitchToTextChat = {
+                        viewModel.closeLiveSession()
+                        viewModel.openTopicChat(state.activeTopic.id)
+                    },
+                    onClose = viewModel::closeLiveSession,
+                    onDismissAiError = viewModel::dismissAiError,
+                    onSwitchToOffline = viewModel::enableOfflinePracticeMode,
+                    onSwitchToLiveAi = viewModel::returnToLiveGeminiMode
+                )
+
+                "fullscreen_chat" -> FullScreenTopicChatScreen(
+                    state = state,
+                    strings = strings,
+                    tts = tts,
+                    onClose = viewModel::closeTopicChat,
+                    onOpenLive = { viewModel.openLiveSession(state.activeTopic.id) },
+                    onRestartChat = viewModel::restartTopicChat,
+                    onSendMessage = viewModel::sendChatMessage,
+                    onDismissAiError = viewModel::dismissAiError,
+                    onSwitchToOffline = viewModel::enableOfflinePracticeMode,
+                    onSwitchToLiveAi = viewModel::returnToLiveGeminiMode
+                )
+
+                else -> BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val useRail = maxWidth >= 700.dp
+
+                    Scaffold(
+                        containerColor = Color.Transparent,
+                        contentWindowInsets = WindowInsets.navigationBars,
+                        topBar = {
+                            SakuraTopBar(
+                                strings = strings,
+                                language = state.language,
+                                adaptive = state.adaptiveProfile,
+                                xp = state.profile.xp,
+                                stars = state.profile.sakuraStars,
+                                streakDays = state.profile.streakDays,
+                                onToggleLanguage = viewModel::toggleLanguage
+                            )
+                        },
+                        bottomBar = {
+                            if (!useRail) {
+                                NavigationBar(
+                                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                                    windowInsets = WindowInsets.navigationBars
+                                ) {
+                                    navItems.forEach { item ->
+                                        val selected = state.activeTab == item.tab
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { viewModel.selectTab(item.tab) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                    contentDescription = item.label
+                                                )
+                                            },
+                                            label = { Text(item.label, style = MaterialTheme.typography.labelSmall) },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                            ),
+                                            modifier = Modifier.testTag(item.testTag)
                                         )
-                                    },
-                                    label = { Text(item.label, style = MaterialTheme.typography.labelSmall) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                    ),
-                                    modifier = Modifier.testTag(item.testTag)
-                                )
+                                    }
+                                }
                             }
                         }
-                    }
-                }
-            ) { innerPadding ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                ) {
-                    if (useRail) {
-                        NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
-                        ) {
-                            navItems.forEach { item ->
-                                val selected = state.activeTab == item.tab
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = { viewModel.selectTab(item.tab) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                            contentDescription = item.label
-                                        )
-                                    },
-                                    label = { Text(item.label) },
-                                    colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                    ),
-                                    modifier = Modifier.testTag(item.testTag)
-                                )
-                            }
-                        }
-                    }
-
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                    ) {
-                        AutoLevelBanner(
-                            notice = state.levelChangeNotice,
-                            strings = strings,
-                            language = state.language,
-                            onDismiss = viewModel::dismissLevelChangeNotice
-                        )
-                        StreakResetBanner(
-                            previousStreak = state.streakResetFrom,
-                            strings = strings,
-                            onDismiss = viewModel::dismissStreakResetNotice
-                        )
-                        AiErrorBanner(
-                            message = state.aiErrorMessage,
-                            onDismiss = viewModel::dismissAiError,
-                            actionLabel = if (!state.isOfflinePracticeMode) strings.switchToOfflineBtn else null,
-                            onAction = if (!state.isOfflinePracticeMode) viewModel::enableOfflinePracticeMode else null
-                        )
-
-                        Box(
-                            contentAlignment = Alignment.TopCenter,
+                    ) { innerPadding ->
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
                                 .fillMaxSize()
+                                .padding(innerPadding)
+                                .consumeWindowInsets(innerPadding)
                         ) {
-                            when (state.activeTab) {
-                                MainTab.CHAT -> ChatScreen(
-                                    state = state,
+                            if (useRail) {
+                                NavigationRail(
+                                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                                ) {
+                                    navItems.forEach { item ->
+                                        val selected = state.activeTab == item.tab
+                                        NavigationRailItem(
+                                            selected = selected,
+                                            onClick = { viewModel.selectTab(item.tab) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                    contentDescription = item.label
+                                                )
+                                            },
+                                            label = { Text(item.label) },
+                                            colors = NavigationRailItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                            ),
+                                            modifier = Modifier.testTag(item.testTag)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
+                            ) {
+                                AutoLevelBanner(
+                                    notice = state.levelChangeNotice,
                                     strings = strings,
-                                    tts = tts,
-                                    onSelectTopic = viewModel::selectTopic,
-                                    onRestartChat = viewModel::restartTopicChat,
-                                    onSendMessage = viewModel::sendChatMessage,
-                                    onSwitchToLiveAi = viewModel::returnToLiveGeminiMode
+                                    language = state.language,
+                                    onDismiss = viewModel::dismissLevelChangeNotice
+                                )
+                                StreakResetBanner(
+                                    previousStreak = state.streakResetFrom,
+                                    strings = strings,
+                                    onDismiss = viewModel::dismissStreakResetNotice
+                                )
+                                AiErrorBanner(
+                                    message = state.aiErrorMessage,
+                                    onDismiss = viewModel::dismissAiError,
+                                    actionLabel = if (!state.isOfflinePracticeMode) strings.switchToOfflineBtn else null,
+                                    onAction = if (!state.isOfflinePracticeMode) viewModel::enableOfflinePracticeMode else null
                                 )
 
-                                MainTab.WORDS -> WordsScreen(
-                                    state = state,
-                                    strings = strings,
-                                    tts = tts,
-                                    onFocusWord = viewModel::focusDailyWord,
-                                    onSentenceChange = viewModel::updateSentenceInput,
-                                    onSubmitSentence = viewModel::submitDailySentence,
-                                    onRequestNewSet = viewModel::requestNewWordSet,
-                                    onToggleVerbTable = viewModel::toggleVerbTable,
-                                    onVerbSearchChange = viewModel::updateVerbSearchQuery,
-                                    onSwitchToLiveAi = viewModel::returnToLiveGeminiMode
-                                )
+                                Box(
+                                    contentAlignment = Alignment.TopCenter,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                ) {
+                                    when (state.activeTab) {
+                                        MainTab.CHAT -> ChatTopicsHubScreen(
+                                            state = state,
+                                            strings = strings,
+                                            onOpenTopic = viewModel::openTopicChat,
+                                            onOpenLive = { viewModel.openLiveSession(state.activeTopic.id) },
+                                            onSwitchToLiveAi = viewModel::returnToLiveGeminiMode
+                                        )
 
-                                MainTab.QUIZ -> QuizScreen(
-                                    state = state,
-                                    strings = strings,
-                                    tts = tts,
-                                    onStartQuiz = viewModel::startDailyQuiz,
-                                    onSelectOption = viewModel::selectQuizOption,
-                                    onAdvanceQuestion = viewModel::advanceQuizQuestion,
-                                    onExitQuiz = viewModel::exitQuiz
-                                )
+                                        MainTab.WORDS -> WordsScreen(
+                                            state = state,
+                                            strings = strings,
+                                            tts = tts,
+                                            onFocusWord = viewModel::focusDailyWord,
+                                            onSentenceChange = viewModel::updateSentenceInput,
+                                            onSubmitSentence = viewModel::submitDailySentence,
+                                            onRequestNewSet = viewModel::requestNewWordSet,
+                                            onToggleVerbTable = viewModel::toggleVerbTable,
+                                            onVerbSearchChange = viewModel::updateVerbSearchQuery,
+                                            onSwitchToLiveAi = viewModel::returnToLiveGeminiMode
+                                        )
 
-                                MainTab.HOMEWORK -> HomeworkQuestScreen(
-                                    state = state,
-                                    strings = strings,
-                                    onStartQuest = viewModel::startHomeworkQuest,
-                                    onSelectOption = viewModel::selectHomeworkOption,
-                                    onToggleTile = viewModel::toggleHomeworkTile,
-                                    onResetTiles = viewModel::resetHomeworkTiles,
-                                    onBossSentenceChange = viewModel::updateBossSentenceInput,
-                                    onSubmitRound = viewModel::submitHomeworkRound,
-                                    onNextRound = viewModel::nextHomeworkRound,
-                                    onExitQuest = viewModel::exitHomeworkQuest
-                                )
+                                        MainTab.QUIZ -> QuizScreen(
+                                            state = state,
+                                            strings = strings,
+                                            tts = tts,
+                                            onStartQuiz = viewModel::startDailyQuiz,
+                                            onSelectOption = viewModel::selectQuizOption,
+                                            onAdvanceQuestion = viewModel::advanceQuizQuestion,
+                                            onExitQuiz = viewModel::exitQuiz
+                                        )
+
+                                        MainTab.HOMEWORK -> HomeworkQuestScreen(
+                                            state = state,
+                                            strings = strings,
+                                            onStartQuest = viewModel::startHomeworkQuest,
+                                            onSelectOption = viewModel::selectHomeworkOption,
+                                            onToggleTile = viewModel::toggleHomeworkTile,
+                                            onResetTiles = viewModel::resetHomeworkTiles,
+                                            onBossSentenceChange = viewModel::updateBossSentenceInput,
+                                            onSubmitRound = viewModel::submitHomeworkRound,
+                                            onNextRound = viewModel::nextHomeworkRound,
+                                            onExitQuest = viewModel::exitHomeworkQuest
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

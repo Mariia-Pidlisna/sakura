@@ -25,7 +25,8 @@ import com.example.model.AppLanguage
 @Stable
 class SakuraSpeechController(
     private val context: Context,
-    private val onRecognizedText: (String) -> Unit
+    private val onPartialOrFinalText: (String) -> Unit,
+    private val onFinalText: ((String) -> Unit)? = null
 ) {
     var isListening by mutableStateOf(false)
         private set
@@ -84,14 +85,15 @@ class SakuraSpeechController(
                     isListening = false
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (!text.isNullOrBlank()) {
-                        onRecognizedText(text)
+                        onPartialOrFinalText(text)
+                        onFinalText?.invoke(text)
                     }
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
                     val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (!partial.isNullOrBlank()) {
-                        onRecognizedText(partial)
+                        onPartialOrFinalText(partial)
                     }
                 }
 
@@ -114,9 +116,14 @@ class SakuraSpeechController(
         isListening = false
     }
 
+    fun cancelListening() {
+        recognizer?.cancel()
+        isListening = false
+    }
+
     fun setPermissionDeniedMessage(language: AppLanguage) {
         speechError = if (language == AppLanguage.UK) {
-            "Щоб диктувати англійською, надай доступ до мікрофона."
+            "Щоб говорити англійською, надай доступ до мікрофона."
         } else {
             "Microphone permission is needed for English voice input."
         }
@@ -132,16 +139,20 @@ class SakuraSpeechController(
 @Composable
 fun rememberSakuraSpeechInput(
     language: AppLanguage,
-    onResult: (String) -> Unit
+    onResult: (String) -> Unit,
+    onFinalResult: ((String) -> Unit)? = null
 ): Pair<SakuraSpeechController, () -> Unit> {
     val context = LocalContext.current
     val currentLanguage by rememberUpdatedState(language)
     val currentOnResult by rememberUpdatedState(onResult)
+    val currentOnFinalResult by rememberUpdatedState(onFinalResult)
 
     val controller = remember(context) {
-        SakuraSpeechController(context) { recognized ->
-            currentOnResult(recognized)
-        }
+        SakuraSpeechController(
+            context = context,
+            onPartialOrFinalText = { recognized -> currentOnResult(recognized) },
+            onFinalText = { finalText -> currentOnFinalResult?.invoke(finalText) }
+        )
     }
 
     DisposableEffect(controller) {

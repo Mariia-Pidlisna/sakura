@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +49,7 @@ import com.example.R
 import com.example.model.AppLanguage
 import com.example.ui.SakuraUiState
 import com.example.ui.audio.SakuraTtsController
+import com.example.ui.components.SakuraMoonLoader
 import com.example.ui.components.SpeakIconButton
 import com.example.ui.strings.UiStrings
 import com.example.ui.theme.MatchaSuccess
@@ -220,7 +220,7 @@ fun QuizScreen(
             }
         } else if (quiz.isLoading) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                SakuraMoonLoader(size = 48.dp, color = MaterialTheme.colorScheme.primary)
             }
         } else if (quiz.isFinished) {
             val total = quiz.questions.size.coerceAtLeast(1)

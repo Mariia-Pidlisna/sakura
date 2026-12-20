@@ -35,6 +35,22 @@ enum class MainTab {
     CHAT, WORDS, QUIZ, HOMEWORK
 }
 
+enum class LiveSpeechSpeed(val rate: Float, val badge: String) {
+    SLOW(0.75f, "0.75×"),
+    NORMAL(0.95f, "0.95×"),
+    FAST(1.15f, "1.15×")
+}
+
+data class NavigationOverlayState(
+    val showWelcome: Boolean = true,
+    val isTopicChatOpen: Boolean = false,
+    val isLiveSessionOpen: Boolean = false,
+    val speechSpeed: LiveSpeechSpeed = LiveSpeechSpeed.NORMAL,
+    val autoListenEnabled: Boolean = false,
+    val showLiveTranslation: Boolean = true,
+    val showLiveTips: Boolean = true
+)
+
 data class QuizSessionState(
     val isActive: Boolean = false,
     val isLoading: Boolean = false,
@@ -95,7 +111,8 @@ data class SakuraUiState(
     val verbSearchQuery: String = "",
     val aiErrorMessage: String? = null,
     val quizState: QuizSessionState = QuizSessionState(),
-    val homeworkState: HomeworkGameState = HomeworkGameState()
+    val homeworkState: HomeworkGameState = HomeworkGameState(),
+    val overlayState: NavigationOverlayState = NavigationOverlayState()
 ) {
     val language: AppLanguage
         get() = if (profile.languageCode == AppLanguage.EN.code) AppLanguage.EN else AppLanguage.UK
@@ -134,6 +151,7 @@ class SakuraViewModel(
     private val _aiErrorMessage = MutableStateFlow<String?>(null)
     private val _quizState = MutableStateFlow(QuizSessionState())
     private val _homeworkState = MutableStateFlow(HomeworkGameState())
+    private val _overlayState = MutableStateFlow(NavigationOverlayState())
 
     private val todayKey = repository.todayKey()
 
@@ -161,9 +179,10 @@ class SakuraViewModel(
         repository.observeReviewQueueCount(),
         _isGeneratingWordSet,
         _isOfflinePracticeMode,
-        _streakResetFrom
-    ) { reviewCount, generatingWords, offlineMode, streakReset ->
-        Quad(reviewCount, generatingWords, offlineMode, streakReset)
+        _streakResetFrom,
+        _overlayState
+    ) { reviewCount, generatingWords, offlineMode, streakReset, overlay ->
+        MetaBundle(reviewCount, generatingWords, offlineMode, streakReset, overlay)
     }
 
     private val transientUiFlow = combine(
@@ -206,30 +225,31 @@ class SakuraViewModel(
         transientUiFlow,
         transientUiFlow2
     ) { core, extra, ui1, ui2 ->
-        val activeAi = if (extra.third) offlineRepository else aiRepository
+        val activeAi = if (extra.offlineMode) offlineRepository else aiRepository
         SakuraUiState(
             profile = core.profile,
             dailyWords = core.dailyWords,
             chatMessages = core.chats,
             recentQuizzes = core.quizzes,
             recentHomework = core.homework,
-            reviewQueueCount = extra.first,
+            reviewQueueCount = extra.reviewCount,
             activeTab = ui1.tab,
             isDemoAiMode = activeAi.isDemoMode,
-            isOfflinePracticeMode = extra.third,
+            isOfflinePracticeMode = extra.offlineMode,
             isTutorTyping = ui1.typing,
             isCheckingSentence = ui1.checking,
-            isGeneratingWordSet = extra.second,
+            isGeneratingWordSet = extra.generatingWords,
             focusedWordId = ui1.focusedId,
             sentenceInput = ui1.sentence,
             sentenceFeedback = ui2.feedback,
             levelChangeNotice = ui2.levelNotice,
-            streakResetFrom = extra.fourth,
+            streakResetFrom = extra.streakReset,
             showVerbTable = ui2.showTable,
             verbSearchQuery = ui2.query,
             aiErrorMessage = ui2.aiError,
             quizState = ui2.quiz,
-            homeworkState = ui2.hw
+            homeworkState = ui2.hw,
+            overlayState = extra.overlay
         )
     }.stateIn(
         scope = viewModelScope,
@@ -259,6 +279,57 @@ class SakuraViewModel(
 
     fun selectTab(tab: MainTab) {
         _activeTab.value = tab
+    }
+
+    fun dismissWelcome() {
+        _overlayState.value = _overlayState.value.copy(showWelcome = false)
+    }
+
+    fun openTopicChat(topicId: String) {
+        _activeTab.value = MainTab.CHAT
+        _overlayState.value = _overlayState.value.copy(
+            isTopicChatOpen = true,
+            isLiveSessionOpen = false
+        )
+        viewModelScope.launch {
+            repository.selectTopic(topicId)
+        }
+    }
+
+    fun closeTopicChat() {
+        _overlayState.value = _overlayState.value.copy(isTopicChatOpen = false)
+    }
+
+    fun openLiveSession(topicId: String? = null) {
+        _overlayState.value = _overlayState.value.copy(isLiveSessionOpen = true)
+        if (!topicId.isNullOrBlank()) {
+            viewModelScope.launch {
+                repository.selectTopic(topicId)
+            }
+        }
+    }
+
+    fun closeLiveSession() {
+        _overlayState.value = _overlayState.value.copy(isLiveSessionOpen = false)
+    }
+
+    fun setLiveSpeechSpeed(speed: LiveSpeechSpeed) {
+        _overlayState.value = _overlayState.value.copy(speechSpeed = speed)
+    }
+
+    fun toggleLiveAutoListen() {
+        val current = _overlayState.value
+        _overlayState.value = current.copy(autoListenEnabled = !current.autoListenEnabled)
+    }
+
+    fun toggleLiveTranslation() {
+        val current = _overlayState.value
+        _overlayState.value = current.copy(showLiveTranslation = !current.showLiveTranslation)
+    }
+
+    fun toggleLiveTips() {
+        val current = _overlayState.value
+        _overlayState.value = current.copy(showLiveTips = !current.showLiveTips)
     }
 
     fun toggleLanguage() {
@@ -822,6 +893,14 @@ class SakuraViewModel(
         val checking: Boolean,
         val focusedId: Int?,
         val sentence: String
+    )
+
+    private data class MetaBundle(
+        val reviewCount: Int,
+        val generatingWords: Boolean,
+        val offlineMode: Boolean,
+        val streakReset: Int?,
+        val overlay: NavigationOverlayState
     )
 
     private data class Quad<A, B, C, D>(

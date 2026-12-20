@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -60,6 +59,7 @@ import com.example.ui.SakuraUiState
 import com.example.ui.SentenceCheckFeedback
 import com.example.ui.audio.SakuraTtsController
 import com.example.ui.components.DemoAiNoticeBanner
+import com.example.ui.components.SakuraMoonLoader
 import com.example.ui.components.SpeakIconButton
 import com.example.ui.strings.UiStrings
 import com.example.ui.theme.MatchaSuccess
@@ -219,9 +219,9 @@ fun WordsScreen(
                                 .testTag("new_word_set_button")
                         ) {
                             if (state.isGeneratingWordSet) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(16.dp)
+                                SakuraMoonLoader(
+                                    size = 16.dp,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             } else {
                                 Icon(
@@ -742,10 +742,9 @@ private fun DailyWordCard(
                             .testTag("check_sentence_button")
                     ) {
                         if (isCheckingSentence) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(18.dp)
+                            SakuraMoonLoader(
+                                size = 18.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
                             )
                         } else {
                             Icon(
